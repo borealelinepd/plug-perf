@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plug &amp; Perf Depths</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#111111">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Archivo:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: plain field tool, clinical and quick to read on a tablet in a trailer
+   IDEA: a well program printout turned into the Data Entry column
+   PICTURE: the working tool itself — source grid in, stage table out
+   COLOUR and TYPE: Swiss timetable — white, black, signal red, one grey
+   LAYOUT: strict left edge, numbered steps, thick top rule */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#1a1a1a);--red:#e4002b;--ok:light-dark(#0a7a3d,#4cc27f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1240px;margin:0 auto}
+header{border-top:8px solid var(--ink)}
+h1{font:800 clamp(30px,5vw,46px)/1.05 Archivo;font-stretch:112%;margin:0 0 8px;text-wrap:balance}
+.lede{color:var(--mut);max-width:68ch;margin:0}
+section{border-top:2px solid var(--ink);padding-top:16px;margin-top:28px;display:grid;grid-template-columns:72px minmax(0,1fr);gap:0 16px}
+.n{font:800 52px/1 Archivo;font-stretch:112%;color:var(--red)}
+h2{font:800 22px/1.2 Archivo;margin:4px 0 10px}
+p.h{color:var(--mut);margin:0 0 12px;font-size:15px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+button,.btn{font:600 16px Archivo;min-height:44px;padding:0 18px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:0}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+select,input,textarea{font:16px Archivo;color:var(--ink);background:var(--bg);border:1px solid var(--mut);min-height:44px;padding:6px 8px;border-radius:0}
+textarea{width:100%;min-height:120px;font:14px/1.4 ui-monospace,Menlo,monospace}
+label.f{display:flex;flex-direction:column;font-size:13px;color:var(--mut);gap:2px}
+.drop{border:2px dashed var(--mut);padding:22px;text-align:center;cursor:pointer}
+.drop.on{border-color:var(--red);background:var(--soft)}
+.scroll{overflow:auto;max-height:420px;border:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+thead th{position:sticky;top:0;background:var(--soft);z-index:1}
+td.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.grid td{white-space:nowrap;max-width:220px;overflow:hidden;text-overflow:ellipsis}
+.grid tr.hd td{font-weight:600;border-bottom:2px solid var(--ink)}
+.grid select{min-height:36px;font-size:14px;padding:2px}
+tr.used td{background:light-dark(#fff4f6,#2a1015)}
+.warn{color:var(--red);font-weight:600}
+.okc{color:var(--ok);font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:28px;margin:6px 0 14px}
+.stat b{display:block;font:800 40px/1 Archivo;font-stretch:112%}
+.stat span{font-size:13px;color:var(--mut)}
+#stages input,#stages textarea{width:100%;min-height:36px;font-size:15px}
+#stages textarea{font:15px/1.5 Archivo,system-ui,sans-serif;resize:vertical;padding:6px 8px}
+@media(max-width:600px){#stages th:first-child{width:52px!important}#stages th:nth-child(2){width:84px!important}#stages th:last-child{width:28px!important}#stages td,#stages th{padding:4px}}
+.msg{min-height:1.5em;font-size:15px}
+.small{font-size:13px;color:var(--mut)}
+[hidden]{display:none!important}
+ul.w{margin:6px 0;padding-left:20px}
+@media(max-width:600px){section{grid-template-columns:minmax(0,1fr)}.n{font-size:36px}}
+</style></head><body>
+<header class="band">
+<h1>Plug &amp; perf depths for Data Entry</h1>
+<p class="lede">Drop in the well program (PDF, Excel or CSV) or paste the table. The tool sorts the depths into stages and gives you one column to paste into <b>Data Entry, cell D6</b> — lined up with Plug 1, Perf 1–12, Plug 2… down to Plug 100.</p>
+</header>
+<main class="band" style="padding-top:0">
+
+<section><div class="n">1</div><div>
+<h2>Load the program</h2>
+<div class="drop" id="drop" tabindex="0" role="button">Tap to choose a file, or drop it here<br><span class="small">.pdf · .xlsx · .xls · .csv · .txt</span></div>
+<input type="file" id="file" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" hidden>
+<div class="row" id="sheetRow" hidden><label class="f">Sheet<select id="sheet"></select></label></div>
+<details style="margin-top:12px"><summary style="cursor:pointer;min-height:32px">…or paste a table copied from Excel or a PDF</summary>
+<textarea id="paste" placeholder="Paste rows here (tabs, commas or 2+ spaces between columns)"></textarea>
+<div class="row"><button id="usePaste">Use pasted text</button><button id="sample">Load sample</button></div>
+</details>
+<div class="msg" id="loadMsg"></div>
+</div></section>
+
+<section><div class="n">2</div><div>
+<h2>Check what each column is</h2>
+<p class="h">Columns are guessed from the headings. Fix any that are wrong. Rows containing the word “plug” or “BP” are treated as plug depths. Shaded rows are the ones being used.</p>
+<div class="row">
+<label class="f">Use when a perf has top &amp; bottom<select id="tb"><option value="top">Top depth</option><option value="bot">Bottom depth</option><option value="mid">Mid-point</option></select></label>
+<label class="f">Perf order in each stage<select id="order"><option value="deep">Deepest first (Perf 1 = deepest)</option><option value="shallow">Shallowest first</option><option value="asis">As listed</option></select></label>
+<label class="f">Toe ports<select id="toe"><option value="skip">Leave out</option><option value="keep">Include as perfs</option></select></label>
+<label class="f">Depths between (m)<span style="display:flex;gap:6px"><input id="dmin" type="number" value="200" style="width:90px"><input id="dmax" type="number" value="9999" style="width:90px"></span></label>
+</div>
+<div class="scroll"><table class="grid" id="grid"><tbody><tr><td class="small">Nothing loaded yet.</td></tr></tbody></table></div>
+</div></section>
+
+<section><div class="n">3</div><div>
+<h2>Review the stages</h2>
+<div class="stats" id="stats"></div>
+<div id="warns"></div>
+<p class="h">Edit any cell here — perfs are separated by commas. Changes go straight into the output.</p>
+<div class="scroll" style="max-height:none"><table id="stages"><thead><tr><th style="width:70px">Stage</th><th style="width:130px">Plug</th><th>Perfs (Perf 1, Perf 2 …)</th><th style="width:50px;text-align:right">#</th></tr></thead><tbody></tbody></table></div>
+<div class="row"><button id="addStage">Add stage</button></div>
+</div></section>
+
+<section><div class="n">4</div><div>
+<h2>Copy into Data Entry</h2>
+<p class="h">Click the Data Entry sheet’s cell <b>D6</b> and paste (Ctrl+V). Use <b>Paste Values</b> if Excel asks so the sheet’s formatting stays. The column always fills all 1,300 rows, so old depths from a previous well are cleared too.</p>
+<div class="row"><button class="pri" id="copy">Copy column for D6</button><span class="msg" id="copyMsg"></span></div>
+<textarea id="out" readonly style="min-height:160px" aria-label="Column output"></textarea>
+<p class="small">Every stage, as it will land beside column C (empty perf rows hidden):</p>
+<div class="scroll" style="max-height:none"><table id="prev"><thead><tr><th>Row</th><th>C (name)</th><th style="text-align:right">D (depth)</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom']];
+const PER=12,NST=100;
+let grid=[],roles=[],stages=[],wb=null,hdr=-1;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const PLUGRE=/\bplug\b|\bbp\b|bridge|frac\s*plug/i;
+const STAGERE=/\b(?:stage|stg)\s*#?\s*(\d{1,3})\b/i;
+
+function nums(s){
+  const m=String(s??'').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[];
+  return m.map(x=>parseFloat(x.replace(/,/g,'')));
+}
+function depths(s){const lo=+$('dmin').value||0,hi=+$('dmax').value||1e9;return nums(s).filter(v=>v>=lo&&v<=hi)}
+
+/* ---------- loading ---------- */
+function msg(t,bad){$('loadMsg').innerHTML=bad?`<span class="warn">${esc(t)}</span>`:esc(t)}
+function textToGrid(t){
+  const lines=t.replace(/\r/g,'').split('\n').filter(l=>l.trim());
+  const tab=lines.some(l=>l.includes('\t'));
+  const csv=!tab&&lines.every(l=>/,/.test(l))&&!lines.some(l=>/\d,\d{3}\b/.test(l));
+  return lines.map(l=>{let a=tab?l.split('\t'):csv?l.split(','):l.trim().split(/\s{2,}/);return a.map(c=>c.trim())});
+}
+function setGrid(g,src){
+  const w=Math.max(0,...g.map(r=>r.length));
+  grid=g.map(r=>{const a=r.map(c=>c==null?'':String(c).trim());while(a.length<w)a.push('');return a}).filter(r=>r.some(c=>c));
+  guessRoles();renderGrid();build();
+  msg(`${src}: ${grid.length} rows, ${w} columns read.`);
+}
+const KW=/stage|stg|plug|perf|cluster|top|bottom|btm|depth|\bmd\b|mkb|interval/i;
+function roleOf(h){
+  h=h.toLowerCase().trim();if(!h)return null;
+  if(/plug|\bbp\b/.test(h))return 'plug';
+  if(/\btop\b/.test(h))return 'top';
+  if(/\bbot|btm|\bbase\b/.test(h))return 'bot';
+  if(/depth|\bmd\b|mkb|perf|interval|\bp\d+\b/.test(h))return 'perf';
+  if(/^(stage|stg)\b|stage\s*(#|no|num)/.test(h)&&!/cluster|\/|per|count/.test(h))return 'stage';
+  return 'ignore';
+}
+function guessRoles(){
+  const w=grid[0]?.length||0;roles=Array(w).fill('ignore');hdr=-1;
+  let best=1;
+  grid.slice(0,80).forEach((r,i)=>{const sc=r.filter(c=>c&&!/^[\d.,\s]+$/.test(c)&&KW.test(c)).length;if(sc>best){best=sc;hdr=i}});
+  const head=Array(w).fill('');
+  if(hdr>=0)grid[hdr].forEach((c,i)=>head[i]=c);
+  else for(const r of grid.slice(0,15)){if(r.filter(c=>/[a-z]/i.test(c)&&!/^\d/.test(c)).length>=2)r.forEach((c,i)=>head[i]+=' '+c)}
+  head.forEach((h,i)=>{const r=roleOf(h);if(r)roles[i]=r});
+  const noneFound=!roles.some(r=>r!=='ignore'&&r!=='stage');
+  const body=grid.slice(hdr+1);
+  for(let i=0;i<w;i++){
+    if(roles[i]!=='ignore'||(!noneFound&&head[i].trim()))continue;
+    const col=body.map(r=>r[i]).filter(c=>c);
+    const d=col.filter(c=>depths(c).length).length;
+    if(col.length&&d/col.length>.5)roles[i]='perf';
+    else if(col.length&&col.filter(c=>/^\d{1,3}$/.test(c)).length/col.length>.6&&!roles.includes('stage'))roles[i]='stage';
+  }
+}
+async function readFile(f){
+  msg('Reading '+f.name+'…');
+  const ext=f.name.split('.').pop().toLowerCase();
+  try{
+    if(ext==='pdf')return readPdf(f);
+    if(ext==='txt')return setGrid(textToGrid(await f.text()),f.name);
+    if(typeof XLSX==='undefined')throw new Error('Excel reader did not load — check the internet connection.');
+    wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
+    $('sheet').innerHTML=wb.SheetNames.map(n=>`<option>${esc(n)}</option>`).join('');
+    $('sheetRow').hidden=wb.SheetNames.length<2;
+    loadSheet(f.name);
+  }catch(e){msg('Could not read that file: '+e.message,1)}
+}
+function loadSheet(name){
+  const ws=wb.Sheets[$('sheet').value||wb.SheetNames[0]];
+  setGrid(XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true}),name||$('sheet').value);
+}
+async function readPdf(f){
+  if(typeof pdfjsLib==='undefined')throw new Error('PDF reader did not load — check the internet connection.');
+  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
+  const pages=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc=await(await pdf.getPage(p)).getTextContent();
+    pages.push(tc.items.filter(i=>i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width})));
+  }
+  const r=pdfToGrid(pages);
+  if(!r)return msg('No text found in this PDF — it may be a scanned image. Paste the numbers instead.',1);
+  setGrid(r.g,f.name+' ('+pdf.numPages+' page'+(pdf.numPages>1?'s':'')+')'+(r.blocks?` — read ${r.blocks} stage tables`:''));
+}
+function pageRows(items){
+  items=[...items].sort((a,b)=>b.y-a.y||a.x-b.x);
+  const rows=[];
+  for(const it of items){let r=rows.find(r=>Math.abs(r.y-it.y)<3);if(!r){r={y:it.y,it:[]};rows.push(r)}r.it.push(it)}
+  rows.sort((a,b)=>b.y-a.y);
+  return rows.map(r=>{
+    r.it.sort((a,b)=>a.x-b.x);const cs=[];
+    for(const it of r.it){const l=cs[cs.length-1];if(l&&it.x-l.x2<4){l.s+=(it.x-l.x2>1?' ':'')+it.s;l.x2=it.x+it.w}else cs.push({s:it.s.trim(),x:it.x,x2:it.x+it.w,y:r.y})}
+    cs.forEach(c=>c.s=c.s.trim());return cs;
+  });
+}
+const LABEL=/^(?:stage|stg)\s*#?\s*(\d{1,3})$/i, PLUGLBL=/^(?:plug|bp|frac plug|bridge plug)$/i;
+/* Stage tables printed as blocks ("Stage N" at the left, a "plug" row at the bottom), often several side by side */
+function blocksFromPage(rows,last){
+  const out=[];let n=0;
+  for(let ri=0;ri<rows.length;ri++){
+    const labels=rows[ri].filter(c=>LABEL.test(c.s));
+    if(!labels.length)continue;
+    let pi=ri+1;while(pi<rows.length&&!rows[pi].some(c=>PLUGLBL.test(c.s))&&!rows[pi].some(c=>LABEL.test(c.s)))pi++;
+    const plugRow=pi<rows.length&&rows[pi].some(c=>PLUGLBL.test(c.s))?rows[pi]:null;
+    const starts=[...labels,...(plugRow||[]).filter(c=>PLUGLBL.test(c.s))].map(c=>c.x).sort((a,b)=>a-b);
+    const xs=[];for(const x of starts)if(!xs.length||x-xs[xs.length-1]>10)xs.push(x);
+    const head=ri>0&&rows[ri-1].some(c=>/^top$/i.test(c.s))&&rows[ri-1][0].y-rows[ri][0].y<25?rows[ri-1]:[];
+    const body=rows.slice(ri,plugRow?pi:pi);
+    xs.forEach((x0,bi)=>{
+      const x1=bi+1<xs.length?xs[bi+1]:1e9,inB=c=>c.x>=x0-3&&c.x<x1-3;
+      const lab=labels.find(c=>inB(c));
+      if(!lab&&!(plugRow&&plugRow.some(c=>inB(c)&&/^\d[\d,]*(\.\d+)?$/.test(c.s)&&depths(c.s).length)))return;
+      const st=lab?+lab.s.match(LABEL)[1]:last+1;last=st;n++;
+      const hs=head.filter(inB).map(c=>({k:/^top/i.test(c.s)?'top':/^(bot|btm|base)/i.test(c.s)?'bot':/plug/i.test(c.s)?'plug':'x',m:(c.x+c.x2)/2}));
+      for(const row of body){
+        const cs=row.filter(c=>inB(c)&&c!==lab);
+        let top='',bot='';const toe=cs.some(c=>/toe/i.test(c.s));
+        const numsC=cs.filter(c=>/^\d[\d,]*(\.\d+)?$/.test(c.s));
+        numsC.forEach((c,k)=>{
+          let kind=k===0?'top':k===1?'bot':'x';
+          if(hs.length){const m=(c.x+c.x2)/2;kind=hs.reduce((a,h)=>Math.abs(h.m-m)<Math.abs(a.m-m)?h:a).k}
+          if(kind==='top'&&top==='')top=c.s;else if(kind==='bot'&&bot==='')bot=c.s;
+        });
+        if(top!==''||bot!=='')out.push([String(st),toe?'Toe port':'Perf',top,bot]);
+      }
+      if(plugRow){const v=plugRow.filter(c=>inB(c)&&/^\d[\d,]*(\.\d+)?$/.test(c.s));if(v.length)out.push([String(st),'Plug',v[v.length-1].s,''])}
+    });
+    ri=plugRow?pi:pi-1;
+  }
+  return {rows:out,n,last};
+}
+function pdfToGrid(pages){
+  const prs=pages.map(pageRows);
+  if(!prs.some(r=>r.length))return null;
+  let blk=[],nb=0,last=0;
+  for(const rows of prs){const b=blocksFromPage(rows,last);blk.push(...b.rows);nb+=b.n;last=b.last}
+  if(nb>=2&&blk.length)return {g:[['Stage','Type','Top','Bottom'],...blk],blocks:nb};
+  // plain table: cluster columns by right edge
+  const rowsAll=prs.flat(),cells=rowsAll.flat();
+  const xs=cells.map(c=>c.x2).sort((a,b)=>a-b),cl=[];
+  for(const x of xs){const l=cl[cl.length-1];if(l&&x-l.max<14){l.max=x;l.sum+=x;l.n++}else cl.push({max:x,sum:x,n:1})}
+  const cen=cl.map(c=>c.sum/c.n);
+  const g=rowsAll.map(cs=>{const a=Array(cen.length).fill('');for(const c of cs){let bi=0,bd=1e9;cen.forEach((m,i)=>{const d=Math.abs(m-c.x2);if(d<bd){bd=d;bi=i}});a[bi]=a[bi]?a[bi]+' '+c.s:c.s}return a});
+  const keep=cen.map((_,i)=>g.some(r=>r[i]));
+  return {g:g.map(r=>r.filter((_,i)=>keep[i]))};
+}
+
+
+/* ---------- grid ---------- */
+function renderGrid(){
+  if(!grid.length){$('grid').innerHTML='<tbody><tr><td class="small">Nothing loaded yet.</td></tr></tbody>';return}
+  const h='<thead><tr>'+roles.map((r,i)=>`<th><select data-c="${i}" aria-label="Column ${i+1}">${ROLES.map(([v,l])=>`<option value="${v}"${v===r?' selected':''}>${l}</option>`).join('')}</select></th>`).join('')+'</tr></thead>';
+  $('grid').innerHTML=h+'<tbody>'+grid.slice(0,800).map((r,ri)=>`<tr data-r="${ri}"${ri===hdr?' class="hd"':''}>`+r.map(c=>`<td title="${esc(c)}">${esc(c)}</td>`).join('')+'</tr>').join('')+'</tbody>';
+}
+$('grid').addEventListener('change',e=>{const c=e.target.dataset.c;if(c!=null){roles[c]=e.target.value;build()}});
+
+/* ---------- build stages ---------- */
+function build(){
+  const tb=$('tb').value,map=new Map(),used=new Set();
+  const hasStageCol=roles.includes('stage');
+  let cur=null,seq=0,anyStage=false;
+  const get=n=>{if(!map.has(n))map.set(n,{n,plug:'',perfs:[]});return map.get(n)};
+  grid.forEach((r,ri)=>{
+    if(ri<=hdr)return;
+    const txt=r.join(' ');
+    let st=null;
+    if(hasStageCol){const i=roles.indexOf('stage');const m=(r[i]||'').match(/\d{1,3}/);if(m)st=+m[0]}
+    if(st==null){const m=txt.match(STAGERE);if(m)st=+m[1]}
+    if(st!=null){cur=st;anyStage=true}
+    if(/toe\s*port/i.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
+    const isPlug=PLUGRE.test(txt);
+    let plugV=[],perfV=[],top=null,bot=null;
+    r.forEach((c,i)=>{
+      const d=depths(c);if(!d.length)return;
+      if(roles[i]==='plug')plugV.push(d[0]);
+      else if(roles[i]==='perf')perfV.push(...d);
+      else if(roles[i]==='top')top=d[0];
+      else if(roles[i]==='bot')bot=d[0];
+    });
+    if(top==null&&bot==null&&perfV.length===2&&Math.abs(perfV[0]-perfV[1])<=3){const [a,c]=perfV;top=Math.min(a,c);bot=Math.max(a,c);perfV=[]}
+    if(top!=null||bot!=null){const v=top==null?bot:bot==null?top:tb==='top'?Math.min(top,bot):tb==='bot'?Math.max(top,bot):(top+bot)/2;perfV.push(+v.toFixed(2))}
+    if(!plugV.length&&!perfV.length)return;
+    if(isPlug&&!plugV.length){plugV=[perfV.shift()];perfV=[]}
+    if(!anyStage){
+      if(cur==null)cur=seq=1;
+      else if(isPlug||plugV.length){const s0=map.get(cur);if(s0&&(s0.plug!==''||s0.perfs.length))cur=++seq}
+    }
+    const s=get(cur);
+    if(plugV.length&&s.plug==='')s.plug=plugV[0];
+    s.perfs.push(...perfV);used.add(ri);
+  });
+  const o=$('order').value;
+  stages=[...map.values()].sort((a,b)=>a.n-b.n);
+  for(const s of stages){if(o==='deep')s.perfs.sort((a,b)=>b-a);else if(o==='shallow')s.perfs.sort((a,b)=>a-b)}
+  document.querySelectorAll('#grid tbody tr').forEach(tr=>tr.classList.toggle('used',used.has(+tr.dataset.r)));
+  renderStages();
+}
+function renderStages(){
+  $('stages').tBodies[0].innerHTML=stages.map((s,i)=>`<tr><td><input data-i="${i}" data-k="n" value="${s.n}" inputmode="numeric" aria-label="Stage number"></td><td><input data-i="${i}" data-k="plug" value="${s.plug}" inputmode="decimal" aria-label="Plug depth"></td><td><textarea data-i="${i}" data-k="perfs" rows="${Math.max(1,Math.ceil(s.perfs.length/4))}" aria-label="Perf depths">${s.perfs.join(', ')}</textarea></td><td class="num">${s.perfs.length}</td></tr>`).join('')||'<tr><td colspan="4" class="small">No stages yet.</td></tr>';
+  output();
+}
+$('stages').addEventListener('change',e=>{
+  const t=e.target,s=stages[t.dataset.i];if(!s)return;
+  if(t.dataset.k==='n')s.n=parseInt(t.value)||s.n;
+  else if(t.dataset.k==='plug'){const v=nums(t.value);s.plug=v.length?v[0]:''}
+  else s.perfs=nums(t.value);
+  stages.sort((a,b)=>a.n-b.n);renderStages();
+});
+$('addStage').onclick=()=>{const n=(stages[stages.length-1]?.n||0)+1;stages.push({n,plug:'',perfs:[]});renderStages()};
+
+/* ---------- output ---------- */
+function output(){
+  const col=Array(NST*(PER+1)).fill(''),w=[],seen=new Set();
+  for(const s of stages){
+    if(s.n<1||s.n>NST){w.push(`Stage ${s.n} is outside 1–100 and was left out.`);continue}
+    if(seen.has(s.n))w.push(`Stage ${s.n} appears twice — only the last one is used.`);seen.add(s.n);
+    const b=(s.n-1)*(PER+1);col[b]=s.plug===''?'':s.plug;
+    for(let k=0;k<PER;k++)col[b+1+k]=s.perfs[k]??'';
+    if(s.perfs.length>PER)w.push(`Stage ${s.n} has ${s.perfs.length} perfs — only 12 fit; dropped ${s.perfs.slice(PER).join(', ')}.`);
+    if(s.plug===''&&s.n!==1)w.push(`Stage ${s.n} has no plug depth.`);
+    if(!s.perfs.length&&!(s.n===1&&$('toe').value==='skip')&&!(s.plug!==''&&s===stages[stages.length-1]))w.push(`Stage ${s.n} has no perfs.`);
+    const deeper=s.plug!==''?s.perfs.filter(p=>p>=s.plug):[];
+    if(deeper.length)w.push(`Stage ${s.n}: perf ${deeper.join(', ')} is at or below the plug (${s.plug}).`);
+  }
+  const ns=stages.filter(s=>s.n>=1&&s.n<=NST).map(s=>s.n);
+  for(let n=1;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);
+  $('out').value=col.join('\n');
+  const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;
+  $('stats').innerHTML=`<div class="stat"><b>${stages.length}</b><span>stages</span></div><div class="stat"><b>${plugs}</b><span>plugs</span></div><div class="stat"><b>${perfs}</b><span>perfs</span></div>`;
+  $('warns').innerHTML=!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>';
+  const last=Math.min(NST,Math.max(1,...ns,1));
+  let rows='';
+  for(let n=1;n<=last;n++)for(let k=0;k<=PER;k++){const i=(n-1)*(PER+1)+k,v=col[i];if(k>0&&v===''&&k>1)continue;rows+=`<tr><td class="num">${6+i}</td><td>${k?'Perf '+k:'<b>Plug '+n+'</b>'}</td><td class="num">${v}</td></tr>`}
+  $('prev').tBodies[0].innerHTML=rows;
+}
+$('copy').onclick=async()=>{
+  const t=$('out').value;
+  try{await navigator.clipboard.writeText(t);$('copyMsg').innerHTML='<span class="okc">Copied — paste into D6.</span>'}
+  catch(e){$('out').focus();$('out').select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}
+    $('copyMsg').innerHTML=ok?'<span class="okc">Copied — paste into D6.</span>':'<span class="warn">Text is selected below — press Ctrl+C.</span>'}
+};
+
+/* ---------- events ---------- */
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};
+drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');const f=e.dataTransfer.files[0];if(f)readFile(f)};
+$('file').onchange=e=>{const f=e.target.files[0];if(f)readFile(f);e.target.value=''};
+$('sheet').onchange=()=>loadSheet();
+$('usePaste').onclick=()=>{const t=$('paste').value;if(t.trim())setGrid(textToGrid(t),'Pasted text');else msg('Paste something first.',1)};
+['tb','order','dmin','dmax','toe'].forEach(id=>$(id).addEventListener('change',build));
+const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
+1\tPerf\t5210.0\t5210.5
+1\tPerf\t5185.0\t5185.5
+1\tPerf\t5160.0\t5160.5
+2\tFrac Plug\t5140.0\t
+2\tPerf\t5120.0\t5120.5
+2\tPerf\t5095.0\t5095.5
+2\tPerf\t5070.0\t5070.5
+2\tPerf\t5045.0\t5045.5
+3\tFrac Plug\t5025.0\t
+3\tPerf\t5005.0\t5005.5
+3\tPerf\t4980.0\t4980.5
+3\tPerf\t4955.0\t4955.5
+3\tPerf\t4930.0\t4930.5`;
+$('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
+renderStages();
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body></html>
