@@ -376,7 +376,9 @@ function build(){
     if(shots!=null)perfV.forEach(v=>shotsBy.set(v,shots));
   });
   for(const s of map.values()){
-    (s.src||[]).forEach((d,k)=>{if(shotsBy.has(d))return;const n=s.shotList?s.shotList[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
+    // most shots are fired first: the biggest counts in the pattern go on the deepest perfs
+    const deep=[...(s.src||[])].sort((a,b)=>b-a),list=s.shotList?[...s.shotList].sort((a,b)=>b-a):null;
+    deep.forEach((d,k)=>{if(shotsBy.has(d))return;const n=list?list[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
   }
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
