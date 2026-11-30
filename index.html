@@ -52,29 +52,57 @@ tr.used td{background:light-dark(#fff4f6,#2a1015)}
 .msg{min-height:1.5em;font-size:15px}
 .small{font-size:13px;color:var(--mut)}
 [hidden]{display:none!important}
+h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px 14px}
+.fgrid input,.fgrid select{width:100%}
+.lists{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 18px}
+.li{display:flex;gap:6px;margin:6px 0}.li input{flex:1}
+.x{min-width:44px;padding:0;font-size:20px;line-height:1}
+.gun{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:6px 0}
+.gun input{width:84px}.gun b{min-width:120px}
+.ftab td{vertical-align:middle}.ftab select{min-height:36px;font-size:14px}
+.box{border:2px solid var(--red);padding:10px 12px;margin:10px 0}
+@media(max-width:600px){.ftab thead{display:none}.ftab tr{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.ftab td{border:0;padding:0 4px}.ftab td:first-child{flex-basis:100%;font-weight:600;overflow-wrap:anywhere}.ftab td:nth-child(3){flex:1;font-size:13px}.gun input{width:64px}.gun b{min-width:64px}}
+.okbox{border-left:6px solid var(--ok);padding:6px 12px;margin:8px 0}
+
 ul.w{margin:6px 0;padding-left:20px}
 @media(max-width:600px){section{grid-template-columns:minmax(0,1fr)}.n{font-size:36px}}
 </style></head><body>
 <header class="band">
-<h1>Plug &amp; perf depths for Data Entry</h1>
-<p class="lede">Drop in the well program (PDF, Excel or CSV) or paste the table. The tool sorts the depths into stages and gives you one column to paste into <b>Data Entry, cell D6</b> — lined up with Plug 1, Perf 1–12, Plug 2… down to Plug 100.</p>
+<h1>Build the well notes</h1>
+<p class="lede">Drop in a well’s perf program, casing tally and survey, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook — plug &amp; perf depths, collars, markers, deviation and Blaster sheet done.</p>
 </header>
 <main class="band" style="padding-top:0">
 
 <section><div class="n">1</div><div>
-<h2>Load the program</h2>
-<div class="drop" id="drop" tabindex="0" role="button">Tap to choose a file, or drop it here<br><span class="small">.pdf · .xlsx · .xls · .csv · .txt</span></div>
-<input type="file" id="file" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" hidden>
-<div class="row" id="sheetRow" hidden><label class="f">Sheet<select id="sheet"></select></label></div>
-<details style="margin-top:12px"><summary style="cursor:pointer;min-height:32px">…or paste a table copied from Excel or a PDF</summary>
+<h2>Load the well’s files</h2>
+<p class="h">Drop in everything you have for one well — plug &amp; perf program, casing tally, directional survey — in any order. Each file is sorted out by what’s in it and matched by its UWI.</p>
+<div class="drop" id="drop" tabindex="0" role="button">Tap to choose files, or drop them here<br><span class="small">.pdf · .xlsx · .xls · .csv · .txt — several at once is fine</span></div>
+<input type="file" id="file" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" multiple hidden>
+<div id="files"></div>
+<div class="msg" id="fileMsg"></div>
+<details style="margin-top:8px"><summary style="cursor:pointer;min-height:32px">…or paste a perf table copied from Excel or a PDF</summary>
 <textarea id="paste" placeholder="Paste rows here (tabs, commas or 2+ spaces between columns)"></textarea>
 <div class="row"><button id="usePaste">Use pasted text</button><button id="sample">Load sample</button></div>
 </details>
-<div class="msg" id="loadMsg"></div>
 </div></section>
 
 <section><div class="n">2</div><div>
-<h2>Check what each column is</h2>
+<h2>Well details</h2>
+<p class="h">Filled from the files where possible. Change anything — the well name can be a letter or short name instead.</p>
+<div class="fgrid">
+<label class="f">UWI / location<input id="wUwi" autocomplete="off"></label>
+<label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
+<label class="f">Company<input id="wCo" autocomplete="off"></label>
+<label class="f">Province<select id="wProv"><option>Alberta</option><option>British Columbia</option><option>Saskatchewan</option><option>Manitoba</option></select></label>
+</div>
+<div id="uwiWarn"></div>
+</div></section>
+
+<section><div class="n">3</div><div>
+<h2>Plug &amp; perf: check the columns</h2>
+<div class="msg" id="loadMsg"></div>
+<div class="row" id="sheetRow" hidden><label class="f">Sheet<select id="sheet"></select></label></div>
 <p class="h">Columns are guessed from the headings. Fix any that are wrong. Rows containing the word “plug” or “BP” are treated as plug depths. Shaded rows are the ones being used.</p>
 <div class="row">
 <label class="f">Use when a perf has top &amp; bottom<select id="tb"><option value="top">Top depth</option><option value="bot">Bottom depth</option><option value="mid">Mid-point</option></select></label>
@@ -82,25 +110,57 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="f">Toe ports<select id="toe"><option value="skip">Leave out</option><option value="keep">Include as perfs</option></select></label>
 <label class="f">Depths between (m)<span style="display:flex;gap:6px"><input id="dmin" type="number" value="200" style="width:90px"><input id="dmax" type="number" value="9999" style="width:90px"></span></label>
 </div>
-<div class="scroll"><table class="grid" id="grid"><tbody><tr><td class="small">Nothing loaded yet.</td></tr></tbody></table></div>
+<div class="scroll"><table class="grid" id="grid"><tbody><tr><td class="small">No perf program loaded yet.</td></tr></tbody></table></div>
 </div></section>
 
-<section><div class="n">3</div><div>
-<h2>Review the stages</h2>
+<section><div class="n">4</div><div>
+<h2>Plug &amp; perf: review the stages</h2>
 <div class="stats" id="stats"></div>
 <div id="warns"></div>
-<p class="h">Edit any cell here — perfs are separated by commas. Changes go straight into the output.</p>
+<p class="h">Edit any cell here — perfs are separated by commas.</p>
 <div class="scroll" style="max-height:none"><table id="stages"><thead><tr><th style="width:70px">Stage</th><th style="width:130px">Plug</th><th>Perfs (Perf 1, Perf 2 …)</th><th style="width:50px;text-align:right">#</th></tr></thead><tbody></tbody></table></div>
 <div class="row"><button id="addStage">Add stage</button></div>
 </div></section>
 
-<section><div class="n">4</div><div>
-<h2>Copy into Data Entry</h2>
-<p class="h">Click the Data Entry sheet’s cell <b>D6</b> and paste (Ctrl+V). Use <b>Paste Values</b> if Excel asks so the sheet’s formatting stays. The column always fills all 1,300 rows, so old depths from a previous well are cleared too.</p>
-<div class="row"><button class="pri" id="copy">Copy column for D6</button><span class="msg" id="copyMsg"></span></div>
-<textarea id="out" readonly style="min-height:160px" aria-label="Column output"></textarea>
+<section><div class="n">5</div><div>
+<h2>Collars &amp; markers</h2>
+<div id="tallyOut"><p class="small">No casing tally loaded yet.</p></div>
+</div></section>
+
+<section><div class="n">6</div><div>
+<h2>Deviation</h2>
+<div id="devOut"><p class="small">No directional survey loaded yet.</p></div>
+</div></section>
+
+<section><div class="n">7</div><div>
+<h2>Blaster sheet</h2>
+<p class="h">These are remembered on this device for the next well. Leave any of them blank if you don’t have them yet.</p>
+<div class="lists">
+<div><h3>Blaster in charge</h3><div class="list" data-k="bic" data-max="10" data-ph="Name"></div></div>
+<div><h3>Crew members</h3><div class="list" data-k="crew" data-max="10" data-ph="Name"></div></div>
+<div><h3>Consultants (client reps)</h3><div class="list" data-k="cons" data-max="13" data-ph="Name"></div></div>
+<div><h3>Shooting software</h3><select id="soft"><option>Hunting Titan</option><option>Yellow Jacket DSS</option></select></div>
+</div>
+<h3>Guns</h3>
+<p class="small">Shots × grams per charge, e.g. 6 × 23 g. EQ is worked out as shots × grams.</p>
+<div id="guns"></div>
+<div class="row"><button id="addGun">Add gun</button></div>
+</div></section>
+
+<section><div class="n">8</div><div>
+<h2>Save the notes file</h2>
+<div id="saveSum"></div>
+<label class="f" style="max-width:520px">File name<input id="fname" autocomplete="off"></label>
+<div id="confirmBox"></div>
+<div class="row"><button class="pri" id="save">Save notes file</button><span class="msg" id="saveMsg"></span></div>
+<p class="small">On a computer in Chrome or Edge a Save window opens so you can pick the Desktop. Other browsers save to Downloads.</p>
+<details style="margin-top:14px"><summary style="cursor:pointer;min-height:32px">Only need the D6 column? Copy it instead</summary>
+<p class="h">Click the Data Entry sheet’s cell <b>D6</b> and paste (Ctrl+V). Use <b>Paste Values</b> so the sheet’s formatting stays. The column fills all 1,300 rows, so old depths are cleared too.</p>
+<div class="row"><button id="copy">Copy column for D6</button><span class="msg" id="copyMsg"></span></div>
+<textarea id="out" readonly style="min-height:120px" aria-label="Column output"></textarea>
 <p class="small">Every stage, as it will land beside column C (empty perf rows hidden):</p>
-<div class="scroll" style="max-height:none"><table id="prev"><thead><tr><th>Row</th><th>C (name)</th><th style="text-align:right">D (depth)</th></tr></thead><tbody></tbody></table></div>
+<div class="scroll" style="max-height:420px"><table id="prev"><thead><tr><th>Row</th><th>C (name)</th><th style="text-align:right">D (depth)</th></tr></thead><tbody></tbody></table></div>
+</details>
 </div></section>
 </main>
 
@@ -110,9 +170,9 @@ ul.w{margin:6px 0;padding-left:20px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom']];
+const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom'],['shots','Shots']];
 const PER=12,NST=100;
-let grid=[],roles=[],stages=[],wb=null,hdr=-1;
+let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLUGRE=/\bplug\b|\bbp\b|bridge|frac\s*plug/i;
 const STAGERE=/\b(?:stage|stg)\s*#?\s*(\d{1,3})\b/i;
@@ -141,6 +201,7 @@ const KW=/stage|stg|plug|perf|cluster|top|bottom|btm|depth|\bmd\b|mkb|interval/i
 function roleOf(h){
   h=h.toLowerCase().trim();if(!h)return null;
   if(/plug|\bbp\b/.test(h))return 'plug';
+  if(/shots?\b|\bspf\b|charges/.test(h)&&!/depth/.test(h))return 'shots';
   if(/\btop\b/.test(h))return 'top';
   if(/\bbot|btm|\bbase\b/.test(h))return 'bot';
   if(/depth|\bmd\b|mkb|perf|interval|\bp\d+\b/.test(h))return 'perf';
@@ -165,36 +226,16 @@ function guessRoles(){
     else if(col.length&&col.filter(c=>/^\d{1,3}$/.test(c)).length/col.length>.6&&!roles.includes('stage'))roles[i]='stage';
   }
 }
-async function readFile(f){
-  msg('Reading '+f.name+'…');
-  const ext=f.name.split('.').pop().toLowerCase();
-  try{
-    if(ext==='pdf')return readPdf(f);
-    if(ext==='txt')return setGrid(textToGrid(await f.text()),f.name);
-    if(typeof XLSX==='undefined')throw new Error('Excel reader did not load — check the internet connection.');
-    wb=XLSX.read(await f.arrayBuffer(),{type:'array'});
-    $('sheet').innerHTML=wb.SheetNames.map(n=>`<option>${esc(n)}</option>`).join('');
-    $('sheetRow').hidden=wb.SheetNames.length<2;
-    loadSheet(f.name);
-  }catch(e){msg('Could not read that file: '+e.message,1)}
+let perfSheets=[],perfName='';
+function perfFrom(sheets,name){
+  perfSheets=sheets;perfName=name;
+  $('sheet').innerHTML=sheets.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');
+  $('sheetRow').hidden=sheets.length<2;
+  $('sheet').value=String(Math.max(0,sheets.findIndex(x=>x.best)));
+  loadSheet();
 }
-function loadSheet(name){
-  const ws=wb.Sheets[$('sheet').value||wb.SheetNames[0]];
-  setGrid(XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true}),name||$('sheet').value);
-}
-async function readPdf(f){
-  if(typeof pdfjsLib==='undefined')throw new Error('PDF reader did not load — check the internet connection.');
-  pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise;
-  const pages=[];
-  for(let p=1;p<=pdf.numPages;p++){
-    const tc=await(await pdf.getPage(p)).getTextContent();
-    pages.push(tc.items.filter(i=>i.str.trim()).map(i=>({s:i.str.trim(),x:i.transform[4],y:i.transform[5],w:i.width})));
-  }
-  const r=pdfToGrid(pages);
-  if(!r)return msg('No text found in this PDF — it may be a scanned image. Paste the numbers instead.',1);
-  setGrid(r.g,f.name+' ('+pdf.numPages+' page'+(pdf.numPages>1?'s':'')+')'+(r.blocks?` — read ${r.blocks} stage tables`:''));
-}
+function loadSheet(){const x=perfSheets[+$('sheet').value||0];if(x)setGrid(x.grid,perfName+(perfSheets.length>1?' · '+x.name:'')+(x.note||''))}
+function clearPerf(){perfSheets=[];grid=[];roles=[];stages=[];hdr=-1;$('sheetRow').hidden=true;renderGrid();renderStages();msg('')}
 function pageRows(items){
   items=[...items].sort((a,b)=>b.y-a.y||a.x-b.x);
   const rows=[];
@@ -269,7 +310,7 @@ $('grid').addEventListener('change',e=>{const c=e.target.dataset.c;if(c!=null){r
 
 /* ---------- build stages ---------- */
 function build(){
-  const tb=$('tb').value,map=new Map(),used=new Set();
+  const tb=$('tb').value,map=new Map(),used=new Set();shotsBy=new Map();
   const hasStageCol=roles.includes('stage');
   let cur=null,seq=0,anyStage=false;
   const get=n=>{if(!map.has(n))map.set(n,{n,plug:'',perfs:[]});return map.get(n)};
@@ -282,8 +323,9 @@ function build(){
     if(st!=null){cur=st;anyStage=true}
     if(/toe\s*port/i.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
     const isPlug=PLUGRE.test(txt);
-    let plugV=[],perfV=[],top=null,bot=null;
+    let plugV=[],perfV=[],top=null,bot=null,shots=null;
     r.forEach((c,i)=>{
+      if(roles[i]==='shots'){const n=nums(c)[0];if(n>0&&n<200)shots=n;return}
       const d=depths(c);if(!d.length)return;
       if(roles[i]==='plug')plugV.push(d[0]);
       else if(roles[i]==='perf')perfV.push(...d);
@@ -301,6 +343,7 @@ function build(){
     const s=get(cur);
     if(plugV.length&&s.plug==='')s.plug=plugV[0];
     s.perfs.push(...perfV);used.add(ri);
+    if(shots!=null)perfV.forEach(v=>shotsBy.set(v,shots));
   });
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
@@ -338,6 +381,7 @@ function output(){
   const ns=stages.filter(s=>s.n>=1&&s.n<=NST).map(s=>s.n);
   for(let n=1;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);
   $('out').value=col.join('\n');
+  if(window.PP&&PP.onChange)PP.onChange();
   const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;
   $('stats').innerHTML=`<div class="stat"><b>${stages.length}</b><span>stages</span></div><div class="stat"><b>${plugs}</b><span>plugs</span></div><div class="stat"><b>${perfs}</b><span>perfs</span></div>`;
   $('warns').innerHTML=!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>';
@@ -354,13 +398,6 @@ $('copy').onclick=async()=>{
 };
 
 /* ---------- events ---------- */
-const drop=$('drop');
-drop.onclick=()=>$('file').click();
-drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
-drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};
-drop.ondragleave=()=>drop.classList.remove('on');
-drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');const f=e.dataTransfer.files[0];if(f)readFile(f)};
-$('file').onchange=e=>{const f=e.target.files[0];if(f)readFile(f);e.target.value=''};
 $('sheet').onchange=()=>loadSheet();
 $('usePaste').onclick=()=>{const t=$('paste').value;if(t.trim())setGrid(textToGrid(t),'Pasted text');else msg('Paste something first.',1)};
 ['tb','order','dmin','dmax','toe'].forEach(id=>$(id).addEventListener('change',build));
@@ -379,8 +416,11 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 3\tPerf\t4955.0\t4955.5
 3\tPerf\t4930.0\t4930.5`;
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
+window.PP={perfFrom,clearPerf,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
+<script src="jszip.min.js"></script>
+<script src="notes.js"></script>
 </body></html>
