@@ -70,6 +70,7 @@ h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
 .wellbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink);padding:10px 0;margin-top:24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .wellbar b{margin-right:4px}.wtab{min-height:40px;padding:0 12px;font-size:15px}.wtab.on{background:var(--ink);color:var(--bg)}
 .wtab small{display:block;font-size:11px;font-weight:400;line-height:1}
+.shotline{font-size:13px;margin-top:4px;color:var(--mut)}.shotline.mix{color:var(--ink);border-left:4px solid var(--red);padding-left:6px}.shotline select{min-height:32px;font-size:13px;padding:2px;margin-left:4px}
 .okbox{border-left:6px solid var(--ok);padding:6px 12px;margin:8px 0}
 
 ul.w{margin:6px 0;padding-left:20px}
@@ -373,13 +374,8 @@ function build(){
     const s=get(cur);
     if(plugV.length&&s.plug==='')s.plug=plugV[0];
     s.perfs.push(...perfV);(s.src=s.src||[]).push(...perfV);used.add(ri);
-    if(shots!=null)perfV.forEach(v=>shotsBy.set(v,shots));
+    if(shots!=null)perfV.forEach(v=>(s.col=s.col||{})[v]=shots);
   });
-  for(const s of map.values()){
-    // most shots are fired first: the biggest counts in the pattern go on the deepest perfs
-    const deep=[...(s.src||[])].sort((a,b)=>b-a),list=s.shotList?[...s.shotList].sort((a,b)=>b-a):null;
-    deep.forEach((d,k)=>{if(shotsBy.has(d))return;const n=list?list[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
-  }
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
   for(const s of stages){if(o==='deep')s.perfs.sort((a,b)=>b-a);else if(o==='shallow')s.perfs.sort((a,b)=>a-b)}
@@ -387,14 +383,37 @@ function build(){
   document.querySelectorAll('#grid tbody tr').forEach(tr=>tr.classList.toggle('used',used.has(+tr.dataset.r)));
   renderStages();
 }
+/* shots per perf: from a Shots column, or from a stage's pattern like (2,2,2,2,3,3).
+   By default the biggest counts go on the deepest perfs (fired first); each mixed stage can be changed. */
+const mixed=s=>s.shotList&&new Set(s.shotList).size>1;
+function applyShots(){
+  shotsBy=new Map();
+  for(const s of stages){
+    if(s.col)for(const d of s.perfs)if(s.col[d]!=null)shotsBy.set(d,s.col[d]);
+    if(!s.shotList&&s.shotEach==null)continue;
+    const ord=s.sord||'deep';let seq;
+    if(ord==='listed'){const src=(s.src||[]).filter(d=>s.perfs.includes(d));seq=[...src,...s.perfs.filter(d=>!src.includes(d))]}
+    else seq=[...s.perfs].sort((a,b)=>ord==='deep'?b-a:a-b);
+    const list=s.shotList?(ord==='listed'?s.shotList:[...s.shotList].sort((a,b)=>b-a)):null;
+    seq.forEach((d,k)=>{if(shotsBy.has(d))return;const n=list?list[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
+  }
+}
+const SORD=[['deep','Most shots deepest'],['listed','As listed in program'],['shallow','Most shots shallowest']];
+function shotCell(s,i){
+  if(!s.perfs.some(d=>shotsBy.has(d)))return '';
+  const line=s.perfs.map(d=>shotsBy.get(d)??'–').join(', ');
+  return `<div class="shotline${mixed(s)?' mix':''}">${mixed(s)?'<b>⚑</b> ':''}Shots: ${line}${s.shotList?` <span class="small">from (${s.shotList.join(',')})</span>`:''}${mixed(s)?` <select data-i="${i}" data-k="sord" aria-label="Shot order for stage ${s.n}">${SORD.map(([v,l])=>`<option value="${v}"${(s.sord||'deep')===v?' selected':''}>${l}</option>`).join('')}</select>`:''}</div>`;
+}
 function renderStages(){
-  $('stages').tBodies[0].innerHTML=stages.map((s,i)=>`<tr><td><input data-i="${i}" data-k="n" value="${s.n}" inputmode="numeric" aria-label="Stage number"></td><td><input data-i="${i}" data-k="plug" value="${s.plug}" inputmode="decimal" aria-label="Plug depth"></td><td><textarea data-i="${i}" data-k="perfs" rows="${Math.max(1,Math.ceil(s.perfs.length/4))}" aria-label="Perf depths">${s.perfs.join(', ')}</textarea></td><td class="num">${s.perfs.length}</td></tr>`).join('')||'<tr><td colspan="4" class="small">No stages yet.</td></tr>';
+  applyShots();
+  $('stages').tBodies[0].innerHTML=stages.map((s,i)=>`<tr><td><input data-i="${i}" data-k="n" value="${s.n}" inputmode="numeric" aria-label="Stage number"></td><td><input data-i="${i}" data-k="plug" value="${s.plug}" inputmode="decimal" aria-label="Plug depth"></td><td><textarea data-i="${i}" data-k="perfs" rows="${Math.max(1,Math.ceil(s.perfs.length/4))}" aria-label="Perf depths">${s.perfs.join(', ')}</textarea>${shotCell(s,i)}</td><td class="num">${s.perfs.length}</td></tr>`).join('')||'<tr><td colspan="4" class="small">No stages yet.</td></tr>';
   output();
 }
 $('stages').addEventListener('change',e=>{
   const t=e.target,s=stages[t.dataset.i];if(!s)return;
   if(t.dataset.k==='n')s.n=parseInt(t.value)||s.n;
   else if(t.dataset.k==='plug'){const v=nums(t.value);s.plug=v.length?v[0]:''}
+  else if(t.dataset.k==='sord')s.sord=t.value;
   else s.perfs=nums(t.value);
   stages.sort((a,b)=>a.n-b.n);renderStages();
 });
@@ -414,13 +433,15 @@ function output(){
     const deeper=s.plug!==''?s.perfs.filter(p=>p>=s.plug):[];
     if(deeper.length)w.push(`Stage ${s.n}: perf ${deeper.join(', ')} is at or below the plug (${s.plug}).`);
   }
+  for(const s of stages)if(s.shotList&&s.shotList.length!==s.perfs.length)w.push(`Stage ${s.n}: the shots pattern (${s.shotList.join(',')}) has ${s.shotList.length} clusters but the stage has ${s.perfs.length} perfs.`);
   const ns=stages.filter(s=>s.n>=1&&s.n<=NST).map(s=>s.n);
   for(let n=1;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);
   $('out').value=col.join('\n');
   if(window.PP&&PP.onChange)PP.onChange();
   const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;
   $('stats').innerHTML=`<div class="stat"><b>${stages.length}</b><span>stages</span></div><div class="stat"><b>${plugs}</b><span>plugs</span></div><div class="stat"><b>${perfs}</b><span>perfs</span></div>`;
-  $('warns').innerHTML=!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>';
+  const mx=stages.filter(mixed).length;
+  $('warns').innerHTML=(mx?`<p class="small"><b>⚑ ${mx} stage${mx===1?' has':'s have'} mixed shots per cluster</b> — the most shots are put on the deepest perfs. Check these against the program and change any that differ.</p>`:'')+(!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>');
   const last=Math.min(NST,Math.max(1,...ns,1));
   let rows='';
   for(let n=1;n<=last;n++)for(let k=0;k<=PER;k++){const i=(n-1)*(PER+1)+k,v=col[i];if(k>0&&v===''&&k>1)continue;rows+=`<tr><td class="num">${6+i}</td><td>${k?'Perf '+k:'<b>Plug '+n+'</b>'}</td><td class="num">${v}</td></tr>`}
