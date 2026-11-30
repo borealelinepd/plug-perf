@@ -196,7 +196,7 @@ const STAGERE=/\b(?:stage|stg)\s*#?\s*(\d{1,3})\b/i;
 
 function nums(s){
   const m=String(s??'').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[];
-  return m.map(x=>parseFloat(x.replace(/,/g,'')));
+  return m.map(x=>Math.round(parseFloat(x.replace(/,/g,''))*1000)/1000);
 }
 function depths(s){const lo=+$('dmin').value||0,hi=+$('dmax').value||1e9;return nums(s).filter(v=>v>=lo&&v<=hi)}
 
@@ -347,6 +347,11 @@ function build(){
     if(st==null){const m=txt.match(STAGERE);if(m)st=+m[1]}
     if(st!=null){cur=st;anyStage=true}
     if(/toe\s*port/i.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
+    if(cur!=null&&/shot/i.test(txt)){ // shots per cluster written in the stage's details, e.g. "(2,2,2,3,3)" or "3 shots/cluster"
+      const st0=get(cur),l=txt.match(/\((\d{1,2}(?:\s*,\s*\d{1,2})+)\)/),e=txt.match(/(\d{1,2})\s*shots?\s*\/\s*cluster/gi);
+      if(l&&!st0.shotList)st0.shotList=l[1].split(',').map(Number);
+      else if(e&&e.length===1&&st0.shotEach==null)st0.shotEach=parseInt(e[0]);
+    }
     const isPlug=PLUGRE.test(txt);
     let plugV=[],perfV=[],top=null,bot=null,shots=null;
     r.forEach((c,i)=>{
@@ -367,9 +372,12 @@ function build(){
     }
     const s=get(cur);
     if(plugV.length&&s.plug==='')s.plug=plugV[0];
-    s.perfs.push(...perfV);used.add(ri);
+    s.perfs.push(...perfV);(s.src=s.src||[]).push(...perfV);used.add(ri);
     if(shots!=null)perfV.forEach(v=>shotsBy.set(v,shots));
   });
+  for(const s of map.values()){
+    (s.src||[]).forEach((d,k)=>{if(shotsBy.has(d))return;const n=s.shotList?s.shotList[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
+  }
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
   for(const s of stages){if(o==='deep')s.perfs.sort((a,b)=>b-a);else if(o==='shallow')s.perfs.sort((a,b)=>a-b)}

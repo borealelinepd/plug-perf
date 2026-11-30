@@ -3,7 +3,7 @@
 Builds filled-in **Boreal Notes** workbooks from the files we get sent — one well or several at once.
 
 ## Several wells
-Drop all the files in together. They're grouped into wells by UWI (from the file's UWI row, its name, or its contents); a workbook whose sheets hold different wells is split by sheet. Each well gets a tab in the Wells bar with its own perfs, tally, survey and details; the Blaster section is shared. Any file can be moved to another well (or a new one) in step 1. **Save all ticked wells** writes every well's notes + text files in one go.
+Drop all the files in together. They're grouped into wells by UWI (from the file's UWI row, its name, or its contents); a workbook whose sheets hold different wells is split by sheet, and a sheet with several wells side by side or stacked (each with its own UWI) is split into one well per block. Each well gets a tab in the Wells bar with its own perfs, tally, survey and details; the Blaster section is shared. Any file can be moved to another well (or a new one) in step 1. **Save all ticked wells** writes every well's notes + text files in one go.
 
 Live at https://borealelinepd.github.io/plug-perf/
 
@@ -33,6 +33,7 @@ Excel recalculates everything when the saved file is opened.
 ## Program styles tested
 - Plug & Perf Table PDF, stage blocks three across (ALPHA 102/3-34-065-05W6)
 - Liner Design .xlsx, P&P sheet (103/01-32-042-04W5, 102/16-02-042-04W5)
+- Perforation Table .xlsx with several wells side by side on one sheet, UWI above each block; shots per cluster read from Perf Details like “(2,2,2,2,3,3)” (AVN Hz PCOUPES 1-3-76-13W6M: 100/01-36, 100/03-36, 100/01-08, 102/05-09)
 - Casing tally .xlsx with Top / Length / In columns (Spartan Delta 102/16-02-042-04W5)
 - Directional survey .csv with MD / Inclination (DS_0522301, 103/04-12-042-04W5)
 

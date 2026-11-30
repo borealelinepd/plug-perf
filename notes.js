@@ -11,7 +11,7 @@ const cur=()=>wells[act]||null;
 const FIELDS=['wUwi','wName','wCo','wProv','fname','pname','cname'];
 
 /* ---------- UWI ---------- */
-const RA=/\b(1\d\d) ?[\/\- ] ?(?:[A-Za-z]{1,4} +)?(\d{1,2})-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])(?: ?[\/\-] ?(\d{2})\b)?/i;
+const RA=/\b(1\d\d) ?[\/\- ] ?(?:[A-Za-z]{1,4} +)?(\d{1,2})-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])(?: ?[\/\-] ?(\d{1,2})\b)?/i;
 const RB=/\b(\d{1,2})-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])\b/i;
 function uwiIn(t){
   t=String(t||'').replace(/_/g,' ');
@@ -20,7 +20,7 @@ function uwiIn(t){
   else{m=t.match(RB);if(!m)return null;p=m.slice(1,6)}
   const [l,s,tw,r,mer]=p,L=l.padStart(2,'0'),S=s.padStart(2,'0');
   const base=`${L}-${S}-${tw.padStart(3,'0')}-${r.padStart(2,'0')}W${mer}`;
-  return {pre,base,full:pre?`${pre}/${base}/${ev||'00'}`:base,short:(pre?pre+'/':'')+`${L}-${S}`,mer:+mer};
+  return {pre,base,full:pre?`${pre}/${base}/${(ev||'0').padStart(2,'0')}`:base,short:(pre?pre+'/':'')+`${L}-${S}`,mer:+mer};
 }
 function uwiOfFile(name,grids){
   for(const g of grids)for(const r of g.slice(0,80)){if(r.some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(r.join(' '));if(u)return u}}
@@ -31,6 +31,26 @@ function uwiOfSheet(s){
   for(const r of s.grid.slice(0,80)){if(r.some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(r.join(' '));if(u)return u}}
   return uwiIn(s.name)||uwiIn(s.grid.slice(0,60).map(r=>r.join(' ')).join(' '));
 }
+/* one sheet holding several wells: side by side (repeated "Stage" headings on one row)
+   or stacked (repeated heading rows with a different UWI above each) */
+function splitBlocks(x){
+  const g=x.grid,W=Math.max(0,...g.map(r=>r.length)),txt=rows=>rows.map(r=>r.join(' ')).join(' ');
+  for(let i=0;i<Math.min(g.length,80);i++){
+    const cols=g[i].map((c,j)=>/^stage\b/i.test(String(c).trim())?j:-1).filter(j=>j>=0);
+    if(cols.length<2)continue;
+    const bl=cols.map((c0,k)=>{const c1=k+1<cols.length?cols[k+1]:W,sub=g.map(r=>r.slice(c0,c1));return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,i)))}});
+    if(new Set(bl.map(b=>b.uwi&&b.uwi.base)).size>1)return bl;
+  }
+  const heads=[];
+  g.forEach((r,i)=>{const t=r.map(c=>String(c).trim().toLowerCase());if(t.some(c=>/^stage\b/.test(c))&&t.filter(c=>KW.test(c)).length>=2)heads.push(i)});
+  if(heads.length>=2){
+    const starts=heads.map((h,k)=>{let s=h;while(s>(k?heads[k-1]+1:0)&&s>h-6&&!uwiIn(txt([g[s]])))s--;return uwiIn(txt([g[s]]))?s:h});
+    const bl=starts.map((s,k)=>{const sub=g.slice(s,k+1<starts.length?starts[k+1]:g.length);return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,heads[k]-s+1)))}});
+    if(new Set(bl.map(b=>b.uwi&&b.uwi.base)).size>1)return bl;
+  }
+  return null;
+}
+const KW=/stage|stg|plug|perf|cluster|top|bottom|btm|depth|\bmd\b|mkb|interval/i;
 /* ---------- reading ---------- */
 const low=r=>r.map(c=>String(c??'').trim().toLowerCase());
 function headerAt(g,tests){
@@ -66,8 +86,8 @@ async function addFiles(list){
   for(const f of list){
     $('fileMsg').textContent='Reading '+f.name+'…';
     try{
-      const sheets=await readAny(f);
-      sheets.forEach(x=>{x.kind=kindOf(x.grid);x.uwi=uwiOfSheet(x)});
+      const sheets=(await readAny(f)).flatMap(x=>splitBlocks(x)||[x]);
+      sheets.forEach(x=>{x.kind=kindOf(x.grid);if(!x.uwi)x.uwi=uwiOfSheet(x)});
       const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
       if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
@@ -251,8 +271,9 @@ function shotPlan(){
   const set=new Set(per.map(p=>p.g));
   if(set.size===1&&!set.has(null))return {mode:'all',gun:per[0].g,n:per.length};
   const filled=per.filter(p=>p.g).length;
-  const need=[...new Set(PP.shotsBy.values())].sort((a,b)=>a-b);
-  const why=need.length?`program uses ${need.join(' and ')} shots per perf — add a gun for each`:'more than one gun and no shots in the program';
+  const have=new Set(guns.map(g=>+g.shots)),need=[...new Set(PP.shotsBy.values())].filter(n=>!have.has(n)).sort((a,b)=>a-b);
+  const unlisted=per.filter(p=>!p.g).length-0;
+  const why=need.length?`no gun with ${need.join(' or ')} shots — add one`:PP.shotsBy.size?`${unlisted} perf${unlisted===1?'':'s'} with no shots listed in the program`:'more than one gun and no shots in the program';
   return filled?{mode:'each',per,filled,total:per.length,why}:{mode:'none',why};
 }
 
