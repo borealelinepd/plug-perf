@@ -6,8 +6,9 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const num=v=>{if(typeof v==='number')return isFinite(v)?v:null;const t=String(v??'').replace(/,/g,'').trim();return /^-?\d+(\.\d+)?$/.test(t)?+t:null};
 const KINDS=[['perf','Plug & perf'],['tally','Casing tally'],['survey','Survey'],['none','Don’t use']];
 const DEV=[30,45,60,75,90];
-let files=[],tally=null,survey=null;
-const dirty={};
+let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
+const cur=()=>wells[act]||null;
+const FIELDS=['wUwi','wName','wCo','wProv','fname','pname','cname'];
 
 /* ---------- UWI ---------- */
 const RA=/\b(1\d\d) ?[\/\- ] ?(?:[A-Za-z]{1,4} +)?(\d{1,2})-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])(?: ?[\/\-] ?(\d{2})\b)?/i;
@@ -26,6 +27,10 @@ function uwiOfFile(name,grids){
   return uwiIn(name)||grids.map(g=>g.slice(0,60).map(r=>r.join(' ')).join(' ')).map(uwiIn).find(Boolean)||null;
 }
 
+function uwiOfSheet(s){
+  for(const r of s.grid.slice(0,80)){if(r.some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(r.join(' '));if(u)return u}}
+  return uwiIn(s.name)||uwiIn(s.grid.slice(0,60).map(r=>r.join(' ')).join(' '));
+}
 /* ---------- reading ---------- */
 const low=r=>r.map(c=>String(c??'').trim().toLowerCase());
 function headerAt(g,tests){
@@ -57,19 +62,21 @@ async function readAny(f){
   throw new Error('Excel reader did not load — open the app once with signal.');
 }
 async function addFiles(list){
+  let bad='';
   for(const f of list){
     $('fileMsg').textContent='Reading '+f.name+'…';
     try{
       const sheets=await readAny(f);
-      sheets.forEach(s=>s.kind=kindOf(s.grid));
-      const pick=['survey','tally','perf'].find(k=>sheets.some(s=>s.kind===k))||'none';
-      files.push({name:f.name,sheets,kind:pick,uwi:uwiOfFile(f.name,sheets.map(s=>s.grid))});
-    }catch(e){$('fileMsg').innerHTML=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span>`;continue}
+      sheets.forEach(x=>{x.kind=kindOf(x.grid);x.uwi=uwiOfSheet(x)});
+      const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
+      const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
+      if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
+      else parts.push({id:++pid,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
+    }catch(e){bad+=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span><br>`}
   }
-  if(!/Could not/.test($('fileMsg').innerHTML))$('fileMsg').textContent='';
-  processAll();
+  $('fileMsg').innerHTML=bad;
+  regroup();
 }
-
 /* ---------- tally & survey ---------- */
 function parseTally(g){
   const h=headerAt(g,TALLY);if(!h)return null;
@@ -103,43 +110,97 @@ function parseSurvey(g){
   return {dev,company,n:st.length};
 }
 
-/* ---------- processing ---------- */
-function processAll(){
-  const perf=files.filter(f=>f.kind==='perf');
-  if(perf.length){const f=perf[0];PP.perfFrom(f.sheets.filter(s=>s.kind==='perf').map((s,i)=>({...s,best:i===0})).concat(f.sheets.filter(s=>s.kind!=='perf')),f.name)}
-  else if(!pasted)PP.clearPerf();
-  tally=null;survey=null;
-  for(const f of files){
-    if(f.kind==='tally'&&!tally){for(const s of f.sheets){tally=parseTally(s.grid);if(tally){tally.file=f.name;break}}}
-    if(f.kind==='survey'&&!survey){for(const s of f.sheets){survey=parseSurvey(s.grid);if(survey){survey.file=f.name;break}}}
-  }
-  const more=['perf','tally','survey'].filter(k=>files.filter(f=>f.kind===k).length>1);
-  $('fileMsg').innerHTML=more.length?`<span class="warn">More than one ${more.map(k=>KINDS.find(x=>x[0]===k)[1].toLowerCase()).join(' / ')} file — only the first is used. Set the others to “Don’t use”.</span>`:$('fileMsg').innerHTML;
-  // well details
-  const u=files.map(f=>f.uwi).filter(Boolean).sort((a,b)=>(b.pre?1:0)-(a.pre?1:0))[0];
-  if(u){
-    if(!dirty.wUwi)$('wUwi').value=u.full;
-    if(!dirty.wName)$('wName').value=u.short;
-    if(!dirty.wProv)$('wProv').value=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba';
-  }
-  if(survey&&survey.company&&!dirty.wCo)$('wCo').value=survey.company;
-  renderFiles();renderTally();renderDev();renderSum();
+/* ---------- wells ---------- */
+const keyOf=u=>u?(u.pre||'')+'|'+u.base:'nouwi';
+function saveActive(){
+  const w=cur();if(!w)return;
+  w.state=PP.getState();w.vals={};FIELDS.forEach(id=>w.vals[id]=$(id).value);
 }
-function sameWell(){
-  const us=files.filter(f=>f.kind!=='none'&&f.uwi);
-  const bases=[...new Set(us.map(f=>f.uwi.base))];
-  const pres=[...new Set(us.map(f=>f.uwi.pre).filter(Boolean))];
-  return {ok:bases.length<=1&&pres.length<=1,us};
+function mkWell(key,uwi,old){
+  const o=old.get(key);
+  return {key,uwi,parts:[],state:o?o.state:null,perfPart:o?o.perfPart:null,pasted:o?o.pasted:false,dirty:o?o.dirty:{},vals:o?o.vals:{},confirm:o?o.confirm:false,inc:o?o.inc:true};
 }
+let building=false;
+function regroup(){
+  saveActive();
+  const prevKey=cur()?.key;act=-1;building=true;
+  const old=new Map(wells.map(w=>[w.key,w])),next=[];
+  const match=u=>next.find(w=>w.uwi&&w.uwi.base===u.base&&(!w.uwi.pre||!u.pre||w.uwi.pre===u.pre));
+  const use=parts.filter(p=>p.kind!=='none');
+  const order=[...use.filter(p=>p.force),...use.filter(p=>!p.force&&p.uwi),...use.filter(p=>!p.force&&!p.uwi)];
+  for(const p of order){
+    let w=null;p.guess=false;
+    if(p.force){w=next.find(x=>x.key===p.force);if(!w){w=mkWell(p.force,p.uwi,old);next.push(w)}}
+    else if(p.uwi){w=match(p.uwi);if(!w){w=mkWell(keyOf(p.uwi),p.uwi,old);next.push(w)}else if(!w.uwi.pre&&p.uwi.pre)w.uwi=p.uwi}
+    else{w=next[0];p.guess=true;if(!w){w=mkWell('nouwi',null,old);next.push(w)}}
+    w.parts.push(p);p.well=w.key;
+  }
+  for(const w of old.values())if(w.pasted&&!next.some(x=>x.key===w.key))next.push(w);
+  wells=next;
+  for(const w of wells){
+    const pf=w.parts.find(p=>p.kind==='perf');
+    if(pf&&pf.id!==w.perfPart&&!w.pasted){PP.setState(PP.blankState());PP.perfFrom(pf.sheets.filter(x=>x.kind==='perf').map((x,i)=>({...x,best:i===0})).concat(pf.sheets.filter(x=>x.kind!=='perf')),pf.file);w.state=PP.getState();w.perfPart=pf.id}
+    if(!pf&&!w.pasted){w.state=PP.blankState();w.perfPart=null}
+    if(!w.state)w.state=PP.blankState();
+    w.tally=null;w.survey=null;
+    for(const p of w.parts){
+      if(p.kind==='tally'&&!w.tally)for(const x of p.sheets){w.tally=parseTally(x.grid);if(w.tally){w.tally.file=p.file;break}}
+      if(p.kind==='survey'&&!w.survey)for(const x of p.sheets){w.survey=parseSurvey(x.grid);if(w.survey){w.survey.file=p.file;break}}
+    }
+    const u=w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
+    if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
+    if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
+  }
+  building=false;
+  const i=wells.findIndex(w=>w.key===prevKey);
+  activate(i>=0?i:0,true);
+  renderFiles();
+}
+function activate(i,fresh){
+  if(!fresh)saveActive();
+  act=wells.length?Math.min(i,wells.length-1):-1;
+  const w=cur();
+  building=true;
+  if(!w){tally=survey=null;dirty={};FIELDS.forEach(id=>{if(id!=='wProv')$(id).value=''});PP.setState(PP.blankState())}
+  else{
+    tally=w.tally;survey=w.survey;dirty=w.dirty;
+    FIELDS.forEach(id=>{if(w.vals[id]!=null)$(id).value=w.vals[id];else if(id!=='wProv')$(id).value=''});
+    PP.setState(w.state);
+  }
+  building=false;
+  renderTally();renderDev();renderWarn();renderSum();renderBar();
+}
+function conflict(w){
+  const us=(w?w.parts:[]).filter(p=>p.uwi);
+  const bases=new Set(us.map(p=>p.uwi.base)),pres=new Set(us.map(p=>p.uwi.pre).filter(Boolean));
+  return {bad:bases.size>1||pres.size>1,us};
+}
+function sameWell(){const w=cur();return {ok:!w||!conflict(w).bad||w.confirm}}
+function renderWarn(){
+  const w=cur(),c=conflict(w),g=w?w.parts.filter(p=>p.guess):[];
+  $('uwiWarn').innerHTML=(c.bad?`<div class="box"><b class="warn">This well has files with different UWIs:</b><ul class="w">${c.us.map(p=>`<li>${esc(p.file)} → ${esc(p.uwi.full)}</li>`).join('')}</ul>Move the wrong file to its own well in step 1, or confirm before saving.</div>`:'')+
+    (g.length?`<div class="box"><b class="warn">No UWI found in:</b> ${g.map(p=>esc(p.file)).join(', ')}. It was put with this well — change its Well in step 1 if that’s wrong.</div>`:'');
+}
+const wLabel=w=>(w.vals.wName||(w.uwi?w.uwi.short:'Well'));
+function renderBar(){
+  const bar=$('wellBar');bar.hidden=wells.length<2;
+  bar.innerHTML=`<b>Wells:</b>`+wells.map((w,i)=>{const st=w.state.stages.length,t=w.tally,sv=w.survey;
+    return `<button class="wtab${i===act?' on':''}" data-w="${i}">${esc(wLabel(w))}<small>${st?st+' stg':'no perfs'} · ${t?'tally':'no tally'} · ${sv?'survey':'no survey'}</small></button>`}).join('');
+}
+$('wellBar').addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b){activate(+b.dataset.w);$('wellBar').scrollIntoView({block:'start'})}});
 function renderFiles(){
-  $('files').innerHTML=files.length?`<div class="scroll" style="max-height:none;margin-top:12px"><table class="ftab"><thead><tr><th>File</th><th>Read as</th><th>UWI</th><th></th></tr></thead><tbody>${files.map((f,i)=>`<tr><td>${esc(f.name)}</td><td><select data-i="${i}" aria-label="Read ${esc(f.name)} as">${KINDS.map(([v,l])=>`<option value="${v}"${v===f.kind?' selected':''}>${l}</option>`).join('')}</select></td><td>${f.uwi?esc(f.uwi.full):'<span class="small">not found</span>'}</td><td><button class="x" data-del="${i}" aria-label="Remove ${esc(f.name)}">×</button></td></tr>`).join('')}</tbody></table></div>`:'';
-  const s=sameWell();
-  $('uwiWarn').innerHTML=s.ok?'':`<div class="box"><b class="warn">These files look like different wells:</b><ul class="w">${s.us.map(f=>`<li>${esc(f.name)} → ${esc(f.uwi.full)}</li>`).join('')}</ul>Remove the wrong file, or confirm before saving.</div>`;
+  const opts=p=>wells.map(w=>`<option value="${esc(w.key)}"${w.key===p.well?' selected':''}>${esc(wLabel(w))}</option>`).join('')+'<option value="__new">New well…</option>';
+  $('files').innerHTML=parts.length?`<div class="scroll" style="max-height:none;margin-top:12px"><table class="ftab"><thead><tr><th>File</th><th>Read as</th><th>Well</th><th>UWI</th><th></th></tr></thead><tbody>${parts.map(p=>`<tr><td>${esc(p.file)}</td><td><select data-k="${p.id}" aria-label="Read ${esc(p.file)} as">${KINDS.map(([v,l])=>`<option value="${v}"${v===p.kind?' selected':''}>${l}</option>`).join('')}</select></td><td>${p.kind==='none'?'<span class="small">—</span>':`<select data-wk="${p.id}" aria-label="Well for ${esc(p.file)}">${opts(p)}</select>`}</td><td>${p.uwi?esc(p.uwi.full):'<span class="small">not found</span>'}</td><td><button class="x" data-del="${p.id}" aria-label="Remove ${esc(p.file)}">×</button></td></tr>`).join('')}</tbody></table></div>`:'';
+  const dup=wells.map(w=>['perf','tally','survey'].filter(k=>w.parts.filter(p=>p.kind===k).length>1).map(k=>`${esc(wLabel(w))}: more than one ${KINDS.find(x=>x[0]===k)[1].toLowerCase()} file — only the first is used`)).flat();
+  $('fileMsg').innerHTML=($('fileMsg').innerHTML.includes('Could not')?$('fileMsg').innerHTML:'')+(dup.length?`<span class="warn">${dup.join('<br>')}</span>`:'')+(wells.length>1?`<p class="okc">${wells.length} wells found — switch between them with the Wells bar below.</p>`:'');
 }
-$('files').addEventListener('change',e=>{const i=e.target.dataset.i;if(i!=null){files[i].kind=e.target.value;processAll()}});
-$('files').addEventListener('click',e=>{const i=e.target.dataset.del;if(i!=null){files.splice(+i,1);processAll()}});
+const byId=id=>parts.find(p=>p.id===+id);
+$('files').addEventListener('change',e=>{const t=e.target;
+  if(t.dataset.k){byId(t.dataset.k).kind=t.value;regroup()}
+  if(t.dataset.wk){const p=byId(t.dataset.wk);p.force=t.value==='__new'?'manual-'+(++pid):t.value;regroup()}});
+$('files').addEventListener('click',e=>{const i=e.target.dataset.del;if(i!=null){parts=parts.filter(p=>p.id!==+i);regroup()}});
 function renderTally(){
-  if(!tally){$('tallyOut').innerHTML=`<p class="small">${files.some(f=>f.kind==='tally')?'<span class="warn">Couldn’t find Top and Length columns in the tally.</span>':'No casing tally loaded yet.'}</p>`;return}
+  if(!tally){$('tallyOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='tally')?'<span class="warn">Couldn’t find Top and Length columns in the tally.</span>':'No casing tally loaded yet.'}</p>`;return}
   const c=tally.collars,w=[];
   if(c.length>796)w.push(`${c.length} collars — the Collars sheet holds 796, so the deepest ${c.length-796} are left out.`);
   if(tally.markers.length>9)w.push(`${tally.markers.length} marker joints — only the 9 shallowest fit in the Markers table.`);
@@ -148,7 +209,7 @@ function renderTally(){
 ${tally.markers.length?`<table style="max-width:420px"><thead><tr><th>Marker</th><th style="text-align:right">Top</th><th style="text-align:right">Bottom</th></tr></thead><tbody>${tally.markers.slice(0,9).map((m,i)=>`<tr><td>Marker ${i+1}</td><td class="num">${m.top}</td><td class="num">${m.bot}</td></tr>`).join('')}</tbody></table>`:'<p class="small">No marker joints in the tally.</p>'}`;
 }
 function renderDev(){
-  if(!survey){$('devOut').innerHTML=`<p class="small">${files.some(f=>f.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
+  if(!survey){$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
   $('devOut').innerHTML=`<p class="small">Closest survey station to each angle, from ${esc(survey.file)} (${survey.n} stations).</p><table style="max-width:420px"><thead><tr><th>Incl.</th><th style="text-align:right">Depth (m)</th><th style="text-align:right">Station incl.</th></tr></thead><tbody>${survey.dev.map(d=>`<tr><td>${d.t}°</td><td class="num">${d.md??'—'}</td><td class="num">${d.md==null?'<span class="small">never reached</span>':d.inc+'°'+(d.near?' <span class="small">(max)</span>':'')}</td></tr>`).join('')}</tbody></table>`;
 }
 
@@ -197,6 +258,7 @@ function shotPlan(){
 
 /* ---------- summary ---------- */
 function renderSum(){
+  if(building)return;
   const st=PP.stages,sp=shotPlan(),items=[];
   const perfs=st.reduce((a,s)=>a+Math.min(s.perfs.length,12),0),plugs=st.filter(s=>s.plug!=='').length;
   items.push(st.length?`Plug &amp; perf: <b>${st.length}</b> stages, <b>${plugs}</b> plugs, <b>${perfs}</b> perfs`:'Plug &amp; perf: <span class="small">none — Data Entry depths left blank</span>');
@@ -210,13 +272,16 @@ function renderSum(){
   if(!dirty.fname)$('fname').value=base+' Boreal Notes.xlsx';
   if(!dirty.pname)$('pname').value=base+' perfs.txt';
   if(!dirty.cname)$('cname').value=base+' collars.txt';
+  {const w=cur();if(w)FIELDS.forEach(id=>w.vals[id]=$(id).value)}
   renderPreview();
-  const s=sameWell();
-  $('confirmBox').innerHTML=s.ok?'':`<label class="box" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="confirmWell" style="min-height:24px;width:24px"> The files are for different UWIs — I’ve checked and want to save anyway.</label>`;
+  const w=cur(),c=conflict(w);
+  $('confirmBox').innerHTML=c.bad?`<label class="box" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="confirmWell" style="min-height:24px;width:24px"${w.confirm?' checked':''}> This well’s files have different UWIs — I’ve checked and want to save anyway.</label>`:'';
+  renderAll();
 }
 PP.onChange=renderSum;
-['wUwi','wName','wCo','wProv','fname','pname','cname'].forEach(id=>$(id).addEventListener('input',()=>{dirty[id]=1;if(!/name$/.test(id)||id==='wName')renderSum();else renderPreview()}));
-$('wProv').addEventListener('change',()=>dirty.wProv=1);
+FIELDS.forEach(id=>$(id).addEventListener('input',()=>{dirty[id]=1;const w=cur();if(w)w.vals[id]=$(id).value;if(!/name$/.test(id)||id==='wName'){renderSum();renderBar()}else renderPreview()}));
+$('confirmBox').addEventListener('change',e=>{if(e.target.id==='confirmWell'&&cur())cur().confirm=e.target.checked});
+$('wProv').addEventListener('change',()=>{dirty.wProv=1;if(cur())cur().vals.wProv=$('wProv').value});
 
 /* ---------- Notepad text files ---------- */
 const f2=x=>String(Math.round(x*100)/100);
@@ -321,35 +386,58 @@ async function freeName(dir,name){
   for(let i=1;i<50;i++){const n=i===1?name:`${stem} (${i})${ext}`;try{await dir.getFileHandle(n)}catch(e){return n}}
   return name;
 }
-$('save').onclick=async()=>{
-  const m=$('saveMsg');
-  if(!sameWell().ok&&!$('confirmWell')?.checked){m.innerHTML='<span class="warn">Tick the box above first — the files are for different UWIs.</span>';return}
+function jobsFor(){
   const jobs=[];
   if($('cbX').checked)jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});
   if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
+  return jobs;
+}
+async function pickDir(){try{return await showDirectoryPicker({id:'well-notes',mode:'readwrite',startIn:'desktop'})}catch(e){if(e.name==='AbortError')return null;throw e}}
+async function writeTo(dir,jobs){const out=[];for(const j of jobs){const blob=await j.make(),n=await freeName(dir,j.name),h=await dir.getFileHandle(n,{create:true}),w=await h.createWritable();await w.write(blob);await w.close();out.push(n)}return out}
+async function downloadAll(jobs){const out=[];for(const j of jobs){download(await j.make(),j.name);out.push(j.name);await new Promise(r=>setTimeout(r,500))}return out}
+$('save').onclick=async()=>{
+  const m=$('saveMsg');
+  if(!sameWell().ok){m.innerHTML='<span class="warn">Tick the box above first — this well’s files have different UWIs.</span>';return}
+  const jobs=jobsFor();
   if(!jobs.length){m.innerHTML='<span class="warn">Nothing to save — tick a file that has data.</span>';return}
   $('save').disabled=true;m.textContent='Building…';
   try{
-    const done=[];
-    if(window.showDirectoryPicker&&jobs.length>1){
-      let dir;try{dir=await showDirectoryPicker({id:'well-notes',mode:'readwrite',startIn:'desktop'})}catch(e){if(e.name==='AbortError'){m.textContent='';return}throw e}
-      for(const j of jobs){const blob=await j.make(),n=await freeName(dir,j.name),h=await dir.getFileHandle(n,{create:true}),w=await h.createWritable();await w.write(blob);await w.close();done.push(n)}
-      m.innerHTML=`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`;
-    }else if(window.showSaveFilePicker&&jobs.length===1){
+    if(window.showDirectoryPicker&&jobs.length>1){const dir=await pickDir();if(!dir){m.textContent='';return}const done=await writeTo(dir,jobs);m.innerHTML=`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`}
+    else if(window.showSaveFilePicker&&jobs.length===1){
       const j=jobs[0],ext=j.name.slice(j.name.lastIndexOf('.'));
       try{const h=await showSaveFilePicker({id:'well-notes',suggestedName:j.name,startIn:'desktop',types:[{description:ext==='.txt'?'Text file':'Excel workbook',accept:{[j.type]:[ext]}}]});const w=await h.createWritable();await w.write(await j.make());await w.close();m.innerHTML=`<span class="okc">Saved ${esc(h.name)}</span>`}
       catch(e){if(e.name==='AbortError'){m.textContent='';return}throw e}
-    }else{
-      for(const j of jobs){download(await j.make(),j.name);done.push(j.name);await new Promise(r=>setTimeout(r,400))}
-      m.innerHTML=`<span class="okc">Saved to Downloads: ${done.map(esc).join(', ')}</span>`;
-    }
+    }else{const done=await downloadAll(jobs);m.innerHTML=`<span class="okc">Saved to Downloads: ${done.map(esc).join(', ')}</span>`}
   }catch(e){m.innerHTML=`<span class="warn">Couldn’t save: ${esc(e.message)}</span>`}
   finally{$('save').disabled=false}
 };
+/* ---------- all wells ---------- */
+function renderAll(){
+  const box=$('allWells');
+  if(wells.length<2){box.innerHTML='';return}
+  const stg=(w,i)=>i===act?PP.stages.length:w.state.stages.length,fn=(w,i)=>i===act?$('fname').value:(w.vals.fname||(wLabel(w).replace(/[\\/:*?"<>|]+/g,'-')+' Boreal Notes.xlsx'));
+  box.innerHTML=`<h3 style="margin-top:22px">All wells</h3><div class="scroll" style="max-height:none"><table><thead><tr><th>Save</th><th>Well</th><th style="text-align:right">Stages</th><th style="text-align:right">Collars</th><th>Survey</th><th>Notes file</th></tr></thead><tbody>${wells.map((w,i)=>{const c=conflict(w).bad&&!w.confirm;return `<tr><td><input type="checkbox" data-inc="${i}"${w.inc&&!c?' checked':''}${c?' disabled':''} style="width:22px;min-height:22px" aria-label="Save ${esc(wLabel(w))}"></td><td><a href="#" data-go="${i}">${esc(wLabel(w))}</a>${c?' <span class="warn small">different UWIs — open it to confirm</span>':''}</td><td class="num">${stg(w,i)||'—'}</td><td class="num">${w.tally?Math.min(w.tally.collars.length,796):'—'}</td><td>${w.survey?'✓':'—'}</td><td class="small">${esc(fn(w,i))}</td></tr>`}).join('')}</tbody></table></div>
+<div class="row"><button class="pri" id="saveAll">Save all ticked wells</button><span class="msg" id="allMsg"></span></div>
+<p class="small">Uses the file types ticked above. Each well gets its own notes workbook and text files, named as set on its tab.</p>`;
+}
+$('allWells').addEventListener('change',e=>{const i=e.target.dataset.inc;if(i!=null)wells[i].inc=e.target.checked});
+$('allWells').addEventListener('click',async e=>{
+  const g=e.target.dataset.go;if(g!=null){e.preventDefault();activate(+g);$('wellBar').scrollIntoView({block:'start'});return}
+  if(e.target.id!=='saveAll')return;
+  const m=$('allMsg'),todo=wells.map((w,i)=>i).filter(i=>wells[i].inc&&!(conflict(wells[i]).bad&&!wells[i].confirm));
+  if(!todo.length){m.innerHTML='<span class="warn">No wells ticked.</span>';return}
+  const back=act;let dir=null;
+  if(window.showDirectoryPicker){dir=await pickDir();if(!dir)return}
+  e.target.disabled=true;const done=[];
+  try{
+    for(const i of todo){activate(i);m.textContent=`Building ${wLabel(wells[i])}…`;const jobs=jobsFor();done.push(...(dir?await writeTo(dir,jobs):await downloadAll(jobs)))}
+    activate(back);
+    $('allMsg').innerHTML=`<span class="okc">Saved ${todo.length} wells${dir?' to '+esc(dir.name):' to Downloads'}: ${done.map(esc).join(', ')}</span>`;
+  }catch(err){activate(back);$('allMsg').innerHTML=`<span class="warn">Couldn’t save: ${esc(err.message)}</span>`}
+});
 
 /* ---------- file input ---------- */
-let pasted=false;
 const drop=$('drop');
 drop.onclick=()=>$('file').click();
 drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click()}};
@@ -357,8 +445,14 @@ drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};
 drop.ondragleave=()=>drop.classList.remove('on');
 drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');addFiles([...e.dataTransfer.files])};
 $('file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
-$('usePaste').addEventListener('click',()=>{pasted=true;files.forEach(f=>{if(f.kind==='perf')f.kind='none'});renderFiles()});
-$('sample').addEventListener('click',()=>{pasted=true});
-window.NB={addFiles,buildWorkbook,get files(){return files}};
+function takePaste(){
+  // the pasted table goes into the open well (or a new one)
+  let w=cur();
+  if(!w){w=mkWell('manual-'+(++pid),null,new Map());wells.push(w);act=wells.length-1}
+  w.pasted=true;w.state=PP.getState();renderBar();renderSum();renderAll();
+}
+$('usePaste').addEventListener('click',()=>setTimeout(takePaste));
+$('sample').addEventListener('click',()=>setTimeout(takePaste));
+window.NB={addFiles,buildWorkbook,activate,get wells(){return wells}};
 renderLists();renderSum();
 }

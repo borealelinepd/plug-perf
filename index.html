@@ -67,6 +67,9 @@ h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
 .ochk{display:flex;gap:8px;align-items:center;white-space:nowrap}.ochk input{width:22px;min-height:22px}
 .pv{background:var(--soft);padding:10px;max-height:220px;overflow:auto;font:13px/1.4 ui-monospace,Menlo,monospace;tab-size:12}
 @media(max-width:600px){.outs{grid-template-columns:minmax(0,1fr)}}
+.wellbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink);padding:10px 0;margin-top:24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.wellbar b{margin-right:4px}.wtab{min-height:40px;padding:0 12px;font-size:15px}.wtab.on{background:var(--ink);color:var(--bg)}
+.wtab small{display:block;font-size:11px;font-weight:400;line-height:1}
 .okbox{border-left:6px solid var(--ok);padding:6px 12px;margin:8px 0}
 
 ul.w{margin:6px 0;padding-left:20px}
@@ -91,6 +94,7 @@ ul.w{margin:6px 0;padding-left:20px}
 </details>
 </div></section>
 
+<div id="wellBar" class="wellbar" hidden></div>
 <section><div class="n">2</div><div>
 <h2>Well details</h2>
 <p class="h">Filled from the files where possible. Change anything — the well name can be a letter or short name instead.</p>
@@ -160,7 +164,8 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="ochk"><input type="checkbox" id="cbC" checked> Collars text file</label><input id="cname" autocomplete="off" aria-label="Collars text file name">
 </div>
 <div id="confirmBox"></div>
-<div class="row"><button class="pri" id="save">Save files</button><span class="msg" id="saveMsg"></span></div>
+<div class="row"><button class="pri" id="save">Save this well</button><span class="msg" id="saveMsg"></span></div>
+<div id="allWells"></div>
 <p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out.</p>
 <details style="margin-top:10px"><summary style="cursor:pointer;min-height:32px">Preview the text files</summary>
 <p class="small" id="pvPLabel"></p><pre id="pvP" class="pv"></pre>
@@ -184,7 +189,7 @@ ul.w{margin:6px 0;padding-left:20px}
 const $=id=>document.getElementById(id);
 const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom'],['shots','Shots']];
 const PER=12,NST=100;
-let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map();
+let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map(),lastUsed=new Set();
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLUGRE=/\bplug\b|\bbp\b|bridge|frac\s*plug/i;
 const STAGERE=/\b(?:stage|stg)\s*#?\s*(\d{1,3})\b/i;
@@ -247,7 +252,15 @@ function perfFrom(sheets,name){
   loadSheet();
 }
 function loadSheet(){const x=perfSheets[+$('sheet').value||0];if(x)setGrid(x.grid,perfName+(perfSheets.length>1?' · '+x.name:'')+(x.note||''))}
-function clearPerf(){perfSheets=[];grid=[];roles=[];stages=[];hdr=-1;$('sheetRow').hidden=true;renderGrid();renderStages();msg('')}
+const blankState=()=>({grid:[],roles:[],stages:[],hdr:-1,shotsBy:new Map(),lastUsed:new Set(),perfSheets:[],perfName:'',sheet:'0',msg:''});
+function getState(){return {grid,roles,stages,hdr,shotsBy,lastUsed,perfSheets,perfName,sheet:$('sheet').value,msg:$('loadMsg').innerHTML}}
+function setState(s){
+  ({grid,roles,stages,hdr,shotsBy,lastUsed,perfSheets,perfName}=s);
+  $('sheet').innerHTML=perfSheets.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');
+  $('sheetRow').hidden=perfSheets.length<2;$('sheet').value=s.sheet||'0';$('loadMsg').innerHTML=s.msg||'';
+  renderGrid();renderStages();
+}
+function clearPerf(){setState(blankState())}
 function pageRows(items){
   items=[...items].sort((a,b)=>b.y-a.y||a.x-b.x);
   const rows=[];
@@ -316,7 +329,7 @@ function pdfToGrid(pages){
 function renderGrid(){
   if(!grid.length){$('grid').innerHTML='<tbody><tr><td class="small">Nothing loaded yet.</td></tr></tbody>';return}
   const h='<thead><tr>'+roles.map((r,i)=>`<th><select data-c="${i}" aria-label="Column ${i+1}">${ROLES.map(([v,l])=>`<option value="${v}"${v===r?' selected':''}>${l}</option>`).join('')}</select></th>`).join('')+'</tr></thead>';
-  $('grid').innerHTML=h+'<tbody>'+grid.slice(0,800).map((r,ri)=>`<tr data-r="${ri}"${ri===hdr?' class="hd"':''}>`+r.map(c=>`<td title="${esc(c)}">${esc(c)}</td>`).join('')+'</tr>').join('')+'</tbody>';
+  $('grid').innerHTML=h+'<tbody>'+grid.slice(0,800).map((r,ri)=>`<tr data-r="${ri}" class="${ri===hdr?'hd':''}${lastUsed.has(ri)?' used':''}">`+r.map(c=>`<td title="${esc(c)}">${esc(c)}</td>`).join('')+'</tr>').join('')+'</tbody>';
 }
 $('grid').addEventListener('change',e=>{const c=e.target.dataset.c;if(c!=null){roles[c]=e.target.value;build()}});
 
@@ -360,6 +373,7 @@ function build(){
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
   for(const s of stages){if(o==='deep')s.perfs.sort((a,b)=>b-a);else if(o==='shallow')s.perfs.sort((a,b)=>a-b)}
+  lastUsed=used;
   document.querySelectorAll('#grid tbody tr').forEach(tr=>tr.classList.toggle('used',used.has(+tr.dataset.r)));
   renderStages();
 }
@@ -428,7 +442,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 3\tPerf\t4955.0\t4955.5
 3\tPerf\t4930.0\t4930.5`;
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
-window.PP={perfFrom,clearPerf,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
+window.PP={perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }

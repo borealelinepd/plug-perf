@@ -1,6 +1,9 @@
 # Well Notes Builder (plug-perf)
 
-Builds a filled-in **Boreal Notes** workbook for one well from the files we get sent.
+Builds filled-in **Boreal Notes** workbooks from the files we get sent — one well or several at once.
+
+## Several wells
+Drop all the files in together. They're grouped into wells by UWI (from the file's UWI row, its name, or its contents); a workbook whose sheets hold different wells is split by sheet. Each well gets a tab in the Wells bar with its own perfs, tally, survey and details; the Blaster section is shared. Any file can be moved to another well (or a new one) in step 1. **Save all ticked wells** writes every well's notes + text files in one go.
 
 Live at https://borealelinepd.github.io/plug-perf/
 
