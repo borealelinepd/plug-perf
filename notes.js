@@ -206,13 +206,42 @@ function renderSum(){
   const nm=k=>B[k].filter(x=>x.trim()).length;
   items.push(`Blaster sheet: ${nm('bic')} blaster${nm('bic')===1?'':'s'} in charge, ${nm('crew')} crew, ${nm('cons')} consultant${nm('cons')===1?'':'s'}, ${B.guns.filter(gunStr).length} gun${B.guns.filter(gunStr).length===1?'':'s'}, ${esc(B.soft)}`);
   $('saveSum').innerHTML=`<ul class="w">${items.map(x=>`<li>${x}</li>`).join('')}</ul>`;
-  if(!dirty.fname)$('fname').value=(($('wName').value||'Well').replace(/[\\/:*?"<>|]+/g,'-').trim())+' Boreal Notes.xlsx';
+  const base=($('wName').value||'Well').replace(/[\\/:*?"<>|]+/g,'-').trim();
+  if(!dirty.fname)$('fname').value=base+' Boreal Notes.xlsx';
+  if(!dirty.pname)$('pname').value=base+' perfs.txt';
+  if(!dirty.cname)$('cname').value=base+' collars.txt';
+  renderPreview();
   const s=sameWell();
   $('confirmBox').innerHTML=s.ok?'':`<label class="box" style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="confirmWell" style="min-height:24px;width:24px"> The files are for different UWIs — I’ve checked and want to save anyway.</label>`;
 }
 PP.onChange=renderSum;
-['wUwi','wName','wCo','wProv','fname'].forEach(id=>$(id).addEventListener('input',()=>{dirty[id]=1;if(id!=='fname')renderSum()}));
+['wUwi','wName','wCo','wProv','fname','pname','cname'].forEach(id=>$(id).addEventListener('input',()=>{dirty[id]=1;if(!/name$/.test(id)||id==='wName')renderSum();else renderPreview()}));
 $('wProv').addEventListener('change',()=>dirty.wProv=1);
+
+/* ---------- Notepad text files ---------- */
+const f2=x=>String(Math.round(x*100)/100);
+function perfLines(){
+  const col=$('out').value.split('\n').map(num),out=[];
+  for(let n=1;n<=100;n++){
+    const b=(n-1)*13,plug=col[b],perfs=col.slice(b+1,b+13);
+    const rows=[];
+    if(plug!=null&&plug!==0)rows.push(['open','XHASH',f2(plug-0.5),f2(plug+0.5)]);
+    perfs.forEach(d=>{if(d!=null&&d!==0)rows.push(['open','CHASH',f2(d),f2(d+0.5)])});
+    if(rows.length)out.push(['Stage ',String(n),'',''],...rows);
+  }
+  return out;
+}
+function collarLines(){
+  if(!tally)return [];
+  return [...tally.markers.slice(0,9).filter(m=>m.top).map(m=>['open','BHASH',f2(m.top),f2(m.bot)]),
+          ...tally.collars.slice(0,796).filter(c=>c!==0).map(c=>['open','FHASH',f2(c-0.1),f2(c+0.1)])];
+}
+const toTxt=rows=>rows.map(r=>r.join('\t')).join('\r\n')+(rows.length?'\r\n':'');
+function renderPreview(){
+  const p=perfLines(),c=collarLines(),cut=rows=>toTxt(rows.slice(0,40))+(rows.length>40?`… ${rows.length-40} more lines`:'');
+  $('pvPLabel').textContent=`${$('pname').value||'Perfs'} — ${p.length} lines`;$('pvP').textContent=p.length?cut(p):'(nothing yet — no plug & perf depths)';
+  $('pvCLabel').textContent=`${$('cname').value||'Collars'} — ${c.length} lines`;$('pvC').textContent=c.length?cut(c):'(nothing yet — no casing tally)';
+}
 
 /* ---------- workbook writer ---------- */
 const NS='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -284,22 +313,38 @@ async function buildWorkbook(){
   }
   return zip.generateAsync({type:'blob',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
 }
-async function saveBlob(blob,name){
-  if(window.showSaveFilePicker){
-    try{const h=await showSaveFilePicker({suggestedName:name,startIn:'desktop',types:[{description:'Excel workbook',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});
-      const w=await h.createWritable();await w.write(blob);await w.close();return 'Saved '+h.name+'.'}
-    catch(e){if(e.name==='AbortError')return null}
-  }
-  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
-  return 'Saved to Downloads as '+name+'.';
+const XT='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const clean=(v,ext,def)=>{let n=v.trim().replace(/[\\/:*?"<>|]+/g,'-')||def;if(!n.toLowerCase().endsWith(ext))n+=ext;return n};
+function download(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)}
+async function freeName(dir,name){
+  const dot=name.lastIndexOf('.'),stem=name.slice(0,dot),ext=name.slice(dot);
+  for(let i=1;i<50;i++){const n=i===1?name:`${stem} (${i})${ext}`;try{await dir.getFileHandle(n)}catch(e){return n}}
+  return name;
 }
 $('save').onclick=async()=>{
   const m=$('saveMsg');
   if(!sameWell().ok&&!$('confirmWell')?.checked){m.innerHTML='<span class="warn">Tick the box above first — the files are for different UWIs.</span>';return}
-  let name=$('fname').value.trim().replace(/[\\/:*?"<>|]+/g,'-')||'Boreal Notes';if(!/\.xlsx$/i.test(name))name+='.xlsx';
-  m.textContent='Building…';$('save').disabled=true;
-  try{const r=await saveBlob(await buildWorkbook(),name);m.innerHTML=r?`<span class="okc">${esc(r)}</span>`:''}
-  catch(e){m.innerHTML=`<span class="warn">Couldn’t build the file: ${esc(e.message)}</span>`}
+  const jobs=[];
+  if($('cbX').checked)jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});
+  if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
+  if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
+  if(!jobs.length){m.innerHTML='<span class="warn">Nothing to save — tick a file that has data.</span>';return}
+  $('save').disabled=true;m.textContent='Building…';
+  try{
+    const done=[];
+    if(window.showDirectoryPicker&&jobs.length>1){
+      let dir;try{dir=await showDirectoryPicker({id:'well-notes',mode:'readwrite',startIn:'desktop'})}catch(e){if(e.name==='AbortError'){m.textContent='';return}throw e}
+      for(const j of jobs){const blob=await j.make(),n=await freeName(dir,j.name),h=await dir.getFileHandle(n,{create:true}),w=await h.createWritable();await w.write(blob);await w.close();done.push(n)}
+      m.innerHTML=`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`;
+    }else if(window.showSaveFilePicker&&jobs.length===1){
+      const j=jobs[0],ext=j.name.slice(j.name.lastIndexOf('.'));
+      try{const h=await showSaveFilePicker({id:'well-notes',suggestedName:j.name,startIn:'desktop',types:[{description:ext==='.txt'?'Text file':'Excel workbook',accept:{[j.type]:[ext]}}]});const w=await h.createWritable();await w.write(await j.make());await w.close();m.innerHTML=`<span class="okc">Saved ${esc(h.name)}</span>`}
+      catch(e){if(e.name==='AbortError'){m.textContent='';return}throw e}
+    }else{
+      for(const j of jobs){download(await j.make(),j.name);done.push(j.name);await new Promise(r=>setTimeout(r,400))}
+      m.innerHTML=`<span class="okc">Saved to Downloads: ${done.map(esc).join(', ')}</span>`;
+    }
+  }catch(e){m.innerHTML=`<span class="warn">Couldn’t save: ${esc(e.message)}</span>`}
   finally{$('save').disabled=false}
 };
 

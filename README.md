@@ -14,6 +14,10 @@ Live at https://borealelinepd.github.io/plug-perf/
 | Directional survey | Collars O5:O9 — closest survey station to 30/45/60/75/90°, whole metres |
 | Blaster section | Blaster A5:A14 (blaster in charge), B5:B14 (crew), F2:F14 (consultants), C5 (shooting software), A29:B37 (guns + EQ kg) |
 
+Text files (same as the “copy to Notepad” columns, empty/0 rows removed):
+- `<well> perfs.txt` — Data Entry G:J: `Stage n`, then `open XHASH plug−0.5 plug+0.5`, `open CHASH perf perf+0.5` (tab separated, Windows line endings)
+- `<well> collars.txt` — Collars H:K: `open BHASH top bottom` for markers, then `open FHASH collar−0.1 collar+0.1`
+
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
 

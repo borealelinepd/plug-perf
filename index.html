@@ -63,6 +63,10 @@ h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
 .ftab td{vertical-align:middle}.ftab select{min-height:36px;font-size:14px}
 .box{border:2px solid var(--red);padding:10px 12px;margin:10px 0}
 @media(max-width:600px){.ftab thead{display:none}.ftab tr{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}.ftab td{border:0;padding:0 4px}.ftab td:first-child{flex-basis:100%;font-weight:600;overflow-wrap:anywhere}.ftab td:nth-child(3){flex:1;font-size:13px}.gun input{width:64px}.gun b{min-width:64px}}
+.outs{display:grid;grid-template-columns:auto minmax(0,520px);gap:8px 12px;align-items:center;margin:10px 0}
+.ochk{display:flex;gap:8px;align-items:center;white-space:nowrap}.ochk input{width:22px;min-height:22px}
+.pv{background:var(--soft);padding:10px;max-height:220px;overflow:auto;font:13px/1.4 ui-monospace,Menlo,monospace;tab-size:12}
+@media(max-width:600px){.outs{grid-template-columns:minmax(0,1fr)}}
 .okbox{border-left:6px solid var(--ok);padding:6px 12px;margin:8px 0}
 
 ul.w{margin:6px 0;padding-left:20px}
@@ -150,10 +154,18 @@ ul.w{margin:6px 0;padding-left:20px}
 <section><div class="n">8</div><div>
 <h2>Save the notes file</h2>
 <div id="saveSum"></div>
-<label class="f" style="max-width:520px">File name<input id="fname" autocomplete="off"></label>
+<div class="outs">
+<label class="ochk"><input type="checkbox" id="cbX" checked> Notes workbook</label><input id="fname" autocomplete="off" aria-label="Notes file name">
+<label class="ochk"><input type="checkbox" id="cbP" checked> Perfs text file</label><input id="pname" autocomplete="off" aria-label="Perfs text file name">
+<label class="ochk"><input type="checkbox" id="cbC" checked> Collars text file</label><input id="cname" autocomplete="off" aria-label="Collars text file name">
+</div>
 <div id="confirmBox"></div>
-<div class="row"><button class="pri" id="save">Save notes file</button><span class="msg" id="saveMsg"></span></div>
-<p class="small">On a computer in Chrome or Edge a Save window opens so you can pick the Desktop. Other browsers save to Downloads.</p>
+<div class="row"><button class="pri" id="save">Save files</button><span class="msg" id="saveMsg"></span></div>
+<p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out.</p>
+<details style="margin-top:10px"><summary style="cursor:pointer;min-height:32px">Preview the text files</summary>
+<p class="small" id="pvPLabel"></p><pre id="pvP" class="pv"></pre>
+<p class="small" id="pvCLabel"></p><pre id="pvC" class="pv"></pre>
+</details>
 <details style="margin-top:14px"><summary style="cursor:pointer;min-height:32px">Only need the D6 column? Copy it instead</summary>
 <p class="h">Click the Data Entry sheet’s cell <b>D6</b> and paste (Ctrl+V). Use <b>Paste Values</b> so the sheet’s formatting stays. The column fills all 1,300 rows, so old depths are cleared too.</p>
 <div class="row"><button id="copy">Copy column for D6</button><span class="msg" id="copyMsg"></span></div>
