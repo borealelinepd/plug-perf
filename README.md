@@ -33,7 +33,7 @@ Excel recalculates everything when the saved file is opened.
 ## Program styles tested
 - Plug & Perf Table PDF, stage blocks three across (ALPHA 102/3-34-065-05W6)
 - Liner Design .xlsx, P&P sheet (103/01-32-042-04W5, 102/16-02-042-04W5)
-- Perforation Table .xlsx with several wells side by side on one sheet, UWI above each block; shots per cluster read from Perf Details like “(2,2,2,2,3,3)”, most shots on the deepest perfs by default (each mixed stage is flagged ⚑ and can be set to as-listed or shallowest) (AVN Hz PCOUPES 1-3-76-13W6M: 100/01-36, 100/03-36, 100/01-08, 102/05-09)
+- Perforation Table .xlsx with several wells side by side on one sheet, UWI above each block; shots per cluster read from Perf Details like “(2,2,2,2,3,3)”, most shots on the deepest perfs by default; “Shots per cluster” switches the whole well to as-listed or shallowest (AVN Hz PCOUPES 1-3-76-13W6M: 100/01-36, 100/03-36, 100/01-08, 102/05-09)
 - Casing tally .xlsx with Top / Length / In columns (Spartan Delta 102/16-02-042-04W5)
 - Directional survey .csv with MD / Inclination (DS_0522301, 103/04-12-042-04W5)
 

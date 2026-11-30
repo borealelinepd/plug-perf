@@ -116,6 +116,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <div class="row">
 <label class="f">Use when a perf has top &amp; bottom<select id="tb"><option value="top">Top depth</option><option value="bot">Bottom depth</option><option value="mid">Mid-point</option></select></label>
 <label class="f">Perf order in each stage<select id="order"><option value="deep">Deepest first (Perf 1 = deepest)</option><option value="shallow">Shallowest first</option><option value="asis">As listed</option></select></label>
+<label class="f">Shots per cluster (whole well)<select id="sord"><option value="deep">Most shots deepest</option><option value="listed">As listed in program</option><option value="shallow">Most shots shallowest</option></select></label>
 <label class="f">Toe ports<select id="toe"><option value="skip">Leave out</option><option value="keep">Include as perfs</option></select></label>
 <label class="f">Depths between (m)<span style="display:flex;gap:6px"><input id="dmin" type="number" value="200" style="width:90px"><input id="dmax" type="number" value="9999" style="width:90px"></span></label>
 </div>
@@ -190,7 +191,7 @@ ul.w{margin:6px 0;padding-left:20px}
 const $=id=>document.getElementById(id);
 const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom'],['shots','Shots']];
 const PER=12,NST=100;
-let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map(),lastUsed=new Set();
+let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map(),lastUsed=new Set(),sord='deep';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLUGRE=/\bplug\b|\bbp\b|bridge|frac\s*plug/i;
 const STAGERE=/\b(?:stage|stg)\s*#?\s*(\d{1,3})\b/i;
@@ -253,10 +254,10 @@ function perfFrom(sheets,name){
   loadSheet();
 }
 function loadSheet(){const x=perfSheets[+$('sheet').value||0];if(x)setGrid(x.grid,perfName+(perfSheets.length>1?' · '+x.name:'')+(x.note||''))}
-const blankState=()=>({grid:[],roles:[],stages:[],hdr:-1,shotsBy:new Map(),lastUsed:new Set(),perfSheets:[],perfName:'',sheet:'0',msg:''});
-function getState(){return {grid,roles,stages,hdr,shotsBy,lastUsed,perfSheets,perfName,sheet:$('sheet').value,msg:$('loadMsg').innerHTML}}
+const blankState=()=>({grid:[],roles:[],stages:[],hdr:-1,shotsBy:new Map(),lastUsed:new Set(),sord:'deep',perfSheets:[],perfName:'',sheet:'0',msg:''});
+function getState(){return {grid,roles,stages,hdr,shotsBy,lastUsed,sord,perfSheets,perfName,sheet:$('sheet').value,msg:$('loadMsg').innerHTML}}
 function setState(s){
-  ({grid,roles,stages,hdr,shotsBy,lastUsed,perfSheets,perfName}=s);
+  ({grid,roles,stages,hdr,shotsBy,lastUsed,perfSheets,perfName}=s);sord=s.sord||'deep';$('sord').value=sord;
   $('sheet').innerHTML=perfSheets.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');
   $('sheetRow').hidden=perfSheets.length<2;$('sheet').value=s.sheet||'0';$('loadMsg').innerHTML=s.msg||'';
   renderGrid();renderStages();
@@ -391,18 +392,17 @@ function applyShots(){
   for(const s of stages){
     if(s.col)for(const d of s.perfs)if(s.col[d]!=null)shotsBy.set(d,s.col[d]);
     if(!s.shotList&&s.shotEach==null)continue;
-    const ord=s.sord||'deep';let seq;
+    const ord=sord;let seq;
     if(ord==='listed'){const src=(s.src||[]).filter(d=>s.perfs.includes(d));seq=[...src,...s.perfs.filter(d=>!src.includes(d))]}
     else seq=[...s.perfs].sort((a,b)=>ord==='deep'?b-a:a-b);
     const list=s.shotList?(ord==='listed'?s.shotList:[...s.shotList].sort((a,b)=>b-a)):null;
     seq.forEach((d,k)=>{if(shotsBy.has(d))return;const n=list?list[k]:s.shotEach;if(n>0)shotsBy.set(d,n)});
   }
 }
-const SORD=[['deep','Most shots deepest'],['listed','As listed in program'],['shallow','Most shots shallowest']];
 function shotCell(s,i){
   if(!s.perfs.some(d=>shotsBy.has(d)))return '';
   const line=s.perfs.map(d=>shotsBy.get(d)??'–').join(', ');
-  return `<div class="shotline${mixed(s)?' mix':''}">${mixed(s)?'<b>⚑</b> ':''}Shots: ${line}${s.shotList?` <span class="small">from (${s.shotList.join(',')})</span>`:''}${mixed(s)?` <select data-i="${i}" data-k="sord" aria-label="Shot order for stage ${s.n}">${SORD.map(([v,l])=>`<option value="${v}"${(s.sord||'deep')===v?' selected':''}>${l}</option>`).join('')}</select>`:''}</div>`;
+  return `<div class="shotline${mixed(s)?' mix':''}">${mixed(s)?'<b>⚑</b> ':''}Shots: ${line}${s.shotList?` <span class="small">from (${s.shotList.join(',')})</span>`:''}</div>`;
 }
 function renderStages(){
   applyShots();
@@ -413,10 +413,10 @@ $('stages').addEventListener('change',e=>{
   const t=e.target,s=stages[t.dataset.i];if(!s)return;
   if(t.dataset.k==='n')s.n=parseInt(t.value)||s.n;
   else if(t.dataset.k==='plug'){const v=nums(t.value);s.plug=v.length?v[0]:''}
-  else if(t.dataset.k==='sord')s.sord=t.value;
   else s.perfs=nums(t.value);
   stages.sort((a,b)=>a.n-b.n);renderStages();
 });
+$('sord').addEventListener('change',()=>{sord=$('sord').value;renderStages()});
 $('addStage').onclick=()=>{const n=(stages[stages.length-1]?.n||0)+1;stages.push({n,plug:'',perfs:[]});renderStages()};
 
 /* ---------- output ---------- */
@@ -441,7 +441,7 @@ function output(){
   const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;
   $('stats').innerHTML=`<div class="stat"><b>${stages.length}</b><span>stages</span></div><div class="stat"><b>${plugs}</b><span>plugs</span></div><div class="stat"><b>${perfs}</b><span>perfs</span></div>`;
   const mx=stages.filter(mixed).length;
-  $('warns').innerHTML=(mx?`<p class="small"><b>⚑ ${mx} stage${mx===1?' has':'s have'} mixed shots per cluster</b> — the most shots are put on the deepest perfs. Check these against the program and change any that differ.</p>`:'')+(!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>');
+  $('warns').innerHTML=(mx?`<p class="small"><b>⚑ ${mx} stage${mx===1?' has':'s have'} mixed shots per cluster</b> — set by “Shots per cluster” above (now: ${$('sord').selectedOptions[0].text.toLowerCase()}). Check one against the program.</p>`:'')+(!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>');
   const last=Math.min(NST,Math.max(1,...ns,1));
   let rows='';
   for(let n=1;n<=last;n++)for(let k=0;k<=PER;k++){const i=(n-1)*(PER+1)+k,v=col[i];if(k>0&&v===''&&k>1)continue;rows+=`<tr><td class="num">${6+i}</td><td>${k?'Perf '+k:'<b>Plug '+n+'</b>'}</td><td class="num">${v}</td></tr>`}
