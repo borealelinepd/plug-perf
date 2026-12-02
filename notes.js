@@ -123,10 +123,10 @@ async function addFiles(list){
       const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
       const perfSheets=useful.filter(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
-      if(useful.some(x=>x.well))useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu,tag:x.well?tagOf(x.well):null,tagName:x.well&&tagNameOf(x.well)}));
+      if(useful.some(x=>x.well))useful.forEach(x=>parts.push({id:++pid,split:1,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu,tag:x.well?tagOf(x.well):null,tagName:x.well&&tagNameOf(x.well)}));
       else if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
       else if(perfSheets.length>1&&perfSheets.length===useful.length)   // one sheet per well (e.g. sheets "0", "A", "B"…)
-        perfSheets.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:'perf',uwi:x.uwi,tag:/^[0-9A-Z]{1,2}$/.test(x.name.trim())?x.name.trim():null,label:/^[A-Za-z][A-Za-z ]{1,24}$/.test(x.name.trim())&&x.name.trim().length>2?x.name.trim():null}));
+        perfSheets.forEach(x=>parts.push({id:++pid,split:1,file:`${f.name} · ${x.name}`,sheets:[x],kind:'perf',uwi:x.uwi,tag:/^[0-9A-Z]{1,2}$/.test(x.name.trim())?x.name.trim():null,label:/^[A-Za-z][A-Za-z ]{1,24}$/.test(x.name.trim())&&x.name.trim().length>2?x.name.trim():null}));
       else parts.push({id:++pid,label:labelOf(f.name),tag:tagOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
     }catch(e){bad+=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span><br>`}
   }
@@ -197,7 +197,7 @@ function regroup(){
   // files sharing a name label ("Alpha - …") go together even if their UWIs disagree
   const labN={};use.forEach(p=>{if(p.label)labN[p.label]=(labN[p.label]||0)+1});
   const tagN={};use.forEach(p=>{if(p.tag&&!(p.label&&labN[p.label]>1))tagN[p.tag]=(tagN[p.tag]||0)+1});
-  const labOf=p=>p.force?null:p.label&&labN[p.label]>1?'label:'+p.label:p.tag&&tagN[p.tag]>1&&new Set(use.filter(q=>q.tag===p.tag).map(q=>q.kind)).size>1?'tag:'+p.tag:null;
+  const labOf=p=>p.force?null:p.label&&labN[p.label]>1?'label:'+p.label:p.split&&(p.tag||p.label)?(p.tag?'tag:'+p.tag:'label:'+p.label):p.tag&&!p.uwi&&tagN[p.tag]>=1&&new Set(use.filter(q=>q.tag&&!q.uwi).map(q=>q.tag)).size>1?'tag:'+p.tag:p.tag&&tagN[p.tag]>1&&new Set(use.filter(q=>q.tag===p.tag).map(q=>q.kind)).size>1?'tag:'+p.tag:null;
   const order=[...use.filter(p=>p.force),...use.filter(p=>!p.force&&labOf(p)),...use.filter(p=>!p.force&&!labOf(p)&&p.uwi),...use.filter(p=>!p.force&&!labOf(p)&&!p.uwi)];
   for(const p of order){
     let w=null;p.guess=false;
