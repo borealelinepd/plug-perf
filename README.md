@@ -45,6 +45,9 @@ Excel recalculates everything when the saved file is opened.
 - Plug & Perf Table PDF, stage blocks three across (ALPHA 102/3-34-065-05W6)
 - Liner Design .xlsx, P&P sheet (103/01-32-042-04W5, 102/16-02-042-04W5)
 - Perforation Table .xlsx with several wells side by side on one sheet, UWI above each block; shots per cluster read from Perf Details like “(2,2,2,2,3,3)”, most shots on the deepest perfs by default; “Shots per cluster” switches the whole well to as-listed or shallowest (AVN Hz PCOUPES 1-3-76-13W6M: 100/01-36, 100/03-36, 100/01-08, 102/05-09)
+- Paramount “Perf Workbook” .xlsx (Willesden Green pad: Alpha–Foxtrot): “Bridge Plug N” row above each stage, Hydraulic Stage toe sleeves, # Perf Shots per cluster, notes below the table ignored
+- WellView Directional Survey .xlsx (MD / Incl table under the header blocks; warns if not definitive)
+- WellView Casing Summary PDF — grouped joints, so markers only (no collar depths); a joint-by-joint tally is needed for collars
 - Casing tally .xlsx with Top / Length / In columns (Spartan Delta 102/16-02-042-04W5)
 - Directional survey .csv with MD / Inclination (DS_0522301, 103/04-12-042-04W5)
 

@@ -229,8 +229,9 @@ function roleOf(h){
   if(/shots?\b|\bspf\b|charges/.test(h)&&!/depth/.test(h))return 'shots';
   if(/\btop\b/.test(h))return 'top';
   if(/\bbot|btm|\bbase\b/.test(h))return 'bot';
+  if(/^interval\s*(#|no\.?)?$/.test(h))return 'stage';
+  if(/^(stage|stg)\b|stage\s*(#|no|num)/.test(h)&&!/cluster|\/|per|count|prop|tonne|fluid|vol|rate|sand|water|time|pressure/.test(h))return 'stage';
   if(/depth|\bmd\b|mkb|perf|interval|\bp\d+\b/.test(h))return 'perf';
-  if(/^(stage|stg)\b|stage\s*(#|no|num)/.test(h)&&!/cluster|\/|per|count/.test(h))return 'stage';
   return 'ignore';
 }
 function guessRoles(){
@@ -345,16 +346,22 @@ $('grid').addEventListener('change',e=>{const c=e.target.dataset.c;if(c!=null){r
 function build(){
   const tb=$('tb').value,map=new Map(),used=new Set();shotsBy=new Map();
   const hasStageCol=roles.includes('stage');
-  let cur=null,seq=0,anyStage=false;
+  let cur=null,seq=0,anyStage=false,pending=null;
+  const TOE=/toe\s*(port|sleeve)|hydraulic\s*stage/i;
   const get=n=>{if(!map.has(n))map.set(n,{n,plug:'',perfs:[]});return map.get(n)};
   grid.forEach((r,ri)=>{
     if(ri<=hdr)return;
     const txt=r.join(' ');
-    let st=null;
-    if(hasStageCol){const i=roles.indexOf('stage');const m=(r[i]||'').match(/\d{1,3}/);if(m)st=+m[0]}
-    if(st==null){const m=txt.match(STAGERE);if(m)st=+m[1]}
-    if(st!=null){cur=st;anyStage=true}
-    if(/toe\s*port/i.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
+    let st=null,defer=false;
+    if(hasStageCol){
+      const sc=String(r[roles.indexOf('stage')]||'').trim();
+      if(sc&&PLUGRE.test(sc)&&!/^(stage|stg)\b/i.test(sc))defer=true;          // e.g. "Bridge Plug 4" listed above the stage it belongs to
+      else if(/^\d{1,3}(\.0+)?$/.test(sc)||/\b(stage|stg)\s*#?\s*\d/i.test(sc))st=+sc.match(/\d{1,3}/)[0];
+      else if(sc&&!TOE.test(sc))return;                                       // notes below the table (ICP, buffer, totals…)
+    }
+    if(st==null&&!defer){const m=txt.match(STAGERE);if(m)st=+m[1]}
+    if(st!=null){if(pending!=null&&st!==cur){const s0=get(st);if(s0.plug==='')s0.plug=pending;pending=null}cur=st;anyStage=true}
+    if(TOE.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
     if(cur!=null&&/shot/i.test(txt)){ // shots per cluster written in the stage's details, e.g. "(2,2,2,3,3)" or "3 shots/cluster"
       const st0=get(cur),l=txt.match(/\((\d{1,2}(?:\s*,\s*\d{1,2})+)\)/),e=txt.match(/(\d{1,2})\s*shots?\s*\/\s*cluster/gi);
       if(l&&!st0.shotList)st0.shotList=l[1].split(',').map(Number);
@@ -374,6 +381,7 @@ function build(){
     if(top!=null||bot!=null){const v=top==null?bot:bot==null?top:tb==='top'?Math.min(top,bot):tb==='bot'?Math.max(top,bot):(top+bot)/2;perfV.push(+v.toFixed(2))}
     if(!plugV.length&&!perfV.length)return;
     if(isPlug&&!plugV.length){plugV=[perfV.shift()];perfV=[]}
+    if(defer){pending=plugV.length?plugV[0]:perfV[0];used.add(ri);return}
     if(!anyStage){
       if(cur==null)cur=seq=1;
       else if(isPlug||plugV.length){const s0=map.get(cur);if(s0&&(s0.plug!==''||s0.perfs.length))cur=++seq}
@@ -383,6 +391,7 @@ function build(){
     s.perfs.push(...perfV);(s.src=s.src||[]).push(...perfV);used.add(ri);
     if(shots!=null)perfV.forEach(v=>(s.col=s.col||{})[v]=shots);
   });
+  if(pending!=null)get(Math.max(0,...map.keys())+1).plug=pending;  // last plug with no stage after it (e.g. Directive 83)
   const o=$('order').value;
   stages=[...map.values()].sort((a,b)=>a.n-b.n);
   for(const s of stages){if(o==='deep')s.perfs.sort((a,b)=>b-a);else if(o==='shallow')s.perfs.sort((a,b)=>a-b)}

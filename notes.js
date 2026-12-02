@@ -25,13 +25,17 @@ function uwiIn(t){
   const base=`${L}-${S}-${tw.padStart(3,'0')}-${r.padStart(2,'0')}W${mer}`;
   return {pre,base,full:pre?`${pre}/${base}/${(ev||'0').padStart(2,'0')}`:base,short:(pre?pre+'/':'')+`${L}-${S}`,mer:+mer};
 }
+function uwiNearLabel(g){
+  for(let i=0;i<Math.min(g.length,80);i++){if(g[i].some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(g[i].join(' '))||(g[i+1]&&uwiIn(g[i+1].join(' ')));if(u)return u}}
+  return null;
+}
 function uwiOfFile(name,grids){
-  for(const g of grids)for(const r of g.slice(0,80)){if(r.some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(r.join(' '));if(u)return u}}
+  for(const g of grids){const u=uwiNearLabel(g);if(u)return u}
   return uwiIn(name)||grids.map(g=>g.slice(0,60).map(r=>r.join(' ')).join(' ')).map(uwiIn).find(Boolean)||null;
 }
 
 function uwiOfSheet(s){
-  for(const r of s.grid.slice(0,80)){if(r.some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(r.join(' '));if(u)return u}}
+  {const u=uwiNearLabel(s.grid);if(u)return u}
   return uwiIn(s.name)||uwiIn(s.grid.slice(0,60).map(r=>r.join(' ')).join(' '));
 }
 /* one sheet holding several wells: side by side (repeated "Stage" headings on one row)
@@ -60,7 +64,7 @@ function headerAt(g,tests){
   for(let i=0;i<Math.min(g.length,80);i++){const r=low(g[i]);const idx=tests.map(t=>r.findIndex(c=>t.test(c)));if(idx.every(x=>x>=0))return {row:i,idx,r}}
   return null;
 }
-const SURV=[/^md\b|measured\s*depth/,/^inc/],TALLY=[/^top\b/,/^length\b|^len\b/];
+const SURV=[/^(md|measured\s*depth)\b(?!.*tie)/,/^incl?(ination)?\b(?!.*tie)/],TALLY=[/^top\b(?!\s*(thread|incl|\(tvd))/,/^length\b|^len\b/];
 function kindOf(g){
   if(headerAt(g,SURV))return 'survey';
   if(headerAt(g,TALLY))return 'tally';
@@ -84,6 +88,7 @@ async function readAny(f){
   if(ext==='csv'||ext==='txt')return [{name:'Text',grid:PP.textToGrid(await f.text())}];
   throw new Error('Excel reader did not load — open the app once with signal.');
 }
+const labelOf=n=>{const m=n.replace(/_/g,' ').match(/^\s*([A-Za-z][A-Za-z ]{0,24}?)\s+-\s+/);return m?m[1].trim():null};
 async function addFiles(list){
   let bad='';
   for(const f of list){
@@ -94,7 +99,7 @@ async function addFiles(list){
       const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
       if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
-      else parts.push({id:++pid,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
+      else parts.push({id:++pid,label:labelOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
     }catch(e){bad+=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span><br>`}
   }
   $('fileMsg').innerHTML=bad;
@@ -104,17 +109,19 @@ async function addFiles(list){
 function parseTally(g){
   const h=headerAt(g,TALLY);if(!h)return null;
   const [ti,li]=h.idx,di=h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)),ii=h.r.findIndex(c=>/^in$|^in hole$|^run$/.test(c));
-  const items=[];let out=0;
+  const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c));
+  const items=[];let out=0,summary=false;
   for(const r of g.slice(h.row+1)){
     const top=num(r[ti]),len=num(r[li]);
     if(ii>=0&&len!=null&&!/^(1|y|yes|x|true|✓)$/i.test(String(r[ii]).trim())){out++;continue}
     if(top==null||top<-30||top>12000)continue;
+    if(ji>=0&&num(r[ji])>1)summary=true;   // grouped joints ("244 Casing Joints") = casing summary, not a tally
     items.push({top,len:len||0,desc:di>=0?String(r[di]):''});
   }
   if(!items.length)return null;
-  const collars=[...new Set(items.map(i=>i.top))].sort((a,b)=>a-b);
+  const collars=summary?[]:[...new Set(items.map(i=>i.top))].sort((a,b)=>a-b);
   const markers=items.filter(i=>/marker|pup/i.test(i.desc)&&!/toe/i.test(i.desc)).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
-  return {collars,markers,out};
+  return {collars,markers,out,summary};
 }
 function parseSurvey(g){
   const h=headerAt(g,SURV);if(!h)return null;
@@ -122,7 +129,8 @@ function parseSurvey(g){
   for(const r of g.slice(h.row+1)){const md=num(r[mi]),inc=num(r[ii]);if(md!=null&&inc!=null)st.push({md,inc})}
   if(st.length<3)return null;
   st.sort((a,b)=>a.md-b.md);
-  let company='';
+  let company='',note='';
+  for(const r of g.slice(0,h.row)){const t=r.join(' ');if(/definitive\?\s*:\s*no|use for calcs\?\s*:\s*no/i.test(t)){note='This survey is marked not definitive (“Definitive?: No” / “Use for Calcs?: No”) — check it’s the final survey.';break}}
   for(const r of g.slice(0,h.row)){if(/licensee|operator/i.test(String(r[0]))&&String(r[1]).trim()){company=String(r[1]).trim();break}}
   const dev=DEV.map(t=>{
     const i=st.findIndex((s,k)=>k>0&&s.inc>=t);
@@ -130,7 +138,7 @@ function parseSurvey(g){
     const mx=st.reduce((a,b)=>b.inc>a.inc?b:a);
     return t-mx.inc<=3?{t,md:Math.round(mx.md),inc:mx.inc,near:1}:{t,md:null};
   });
-  return {dev,company,n:st.length};
+  return {dev,company,n:st.length,note};
 }
 
 /* ---------- wells ---------- */
@@ -150,10 +158,14 @@ function regroup(){
   const old=new Map(wells.map(w=>[w.key,w])),next=[];
   const match=u=>next.find(w=>w.uwi&&w.uwi.base===u.base&&(!w.uwi.pre||!u.pre||w.uwi.pre===u.pre));
   const use=parts.filter(p=>p.kind!=='none');
-  const order=[...use.filter(p=>p.force),...use.filter(p=>!p.force&&p.uwi),...use.filter(p=>!p.force&&!p.uwi)];
+  // files sharing a name label ("Alpha - …") go together even if their UWIs disagree
+  const labN={};use.forEach(p=>{if(p.label)labN[p.label]=(labN[p.label]||0)+1});
+  const labOf=p=>!p.force&&p.label&&labN[p.label]>1?'label:'+p.label:null;
+  const order=[...use.filter(p=>p.force),...use.filter(p=>!p.force&&labOf(p)),...use.filter(p=>!p.force&&!labOf(p)&&p.uwi),...use.filter(p=>!p.force&&!labOf(p)&&!p.uwi)];
   for(const p of order){
     let w=null;p.guess=false;
     if(p.force){w=next.find(x=>x.key===p.force);if(!w){w=mkWell(p.force,p.uwi,old);next.push(w)}}
+    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=p.label;next.push(w)}}
     else if(p.uwi){w=match(p.uwi);if(!w){w=mkWell(keyOf(p.uwi),p.uwi,old);next.push(w)}else if(!w.uwi.pre&&p.uwi.pre)w.uwi=p.uwi}
     else{w=next[0];p.guess=true;if(!w){w=mkWell('nouwi',null,old);next.push(w)}}
     w.parts.push(p);p.well=w.key;
@@ -170,8 +182,10 @@ function regroup(){
       if(p.kind==='tally'&&!w.tally)for(const x of p.sheets){w.tally=parseTally(x.grid);if(w.tally){w.tally.file=p.file;break}}
       if(p.kind==='survey'&&!w.survey)for(const x of p.sheets){w.survey=parseSurvey(x.grid);if(w.survey){w.survey.file=p.file;break}}
     }
-    const u=w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
-    if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
+    const u=(w.parts.find(p=>p.kind==='perf'&&p.uwi)||{}).uwi||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
+    if(u)w.uwi=u;
+    if(w.label&&!w.dirty.wName)w.vals.wName=w.label;
+    if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName&&!w.label)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
@@ -203,7 +217,12 @@ function conflict(w){
 function sameWell(){const w=cur();return {ok:!w||!conflict(w).bad||w.confirm}}
 function renderWarn(){
   const w=cur(),c=conflict(w),g=w?w.parts.filter(p=>p.guess):[];
+  const inner=w?w.parts.filter(p=>p.inner&&p.uwi&&(p.inner.base!==p.uwi.base||(p.inner.pre&&p.uwi.pre&&p.inner.pre!==p.uwi.pre))):[];
+  const sig=st=>st.length?JSON.stringify(st.map(x=>[x.plug,x.perfs])):'';
+  const me=w?sig(PP.stages):'',twin=me?wells.filter(x=>x!==w&&sig(x.state.stages)===me).map(wLabel):[];
   $('uwiWarn').innerHTML=(c.bad?`<div class="box"><b class="warn">This well has files with different UWIs:</b><ul class="w">${c.us.map(p=>`<li>${esc(p.file)} → ${esc(p.uwi.full)}</li>`).join('')}</ul>Move the wrong file to its own well in step 1, or confirm before saving.</div>`:'')+
+    (inner.length?`<div class="box"><b class="warn">File name and contents disagree:</b><ul class="w">${inner.map(p=>`<li>${esc(p.file)} — name says ${esc(p.uwi.full)}, inside says ${esc(p.inner.full)}</li>`).join('')}</ul>Check the right file was sent.</div>`:'')+
+    (twin.length?`<div class="box"><b class="warn">This well’s plug &amp; perf depths are identical to ${twin.map(esc).join(', ')}.</b> One of the perf files may be a copy of the other — check with the client.</div>`:'')+
     (g.length?`<div class="box"><b class="warn">No UWI found in:</b> ${g.map(p=>esc(p.file)).join(', ')}. It was put with this well — change its Well in step 1 if that’s wrong.</div>`:'');
 }
 const wLabel=w=>(w.vals.wName||(w.uwi?w.uwi.short:'Well'));
@@ -227,6 +246,7 @@ $('files').addEventListener('click',e=>{const i=e.target.dataset.del;if(i!=null)
 function renderTally(){
   if(!tally){$('tallyOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='tally')?'<span class="warn">Couldn’t find Top and Length columns in the tally.</span>':'No casing tally loaded yet.'}</p>`;return}
   const c=tally.collars,w=[];
+  if(tally.summary){$('tallyOut').innerHTML=`<div class="box"><b class="warn">${esc(tally.file)} is a casing summary, not a joint-by-joint tally.</b> It groups the joints (e.g. “71 Casing Joints”) instead of listing each one, so it has no collar depths — the Collars list stays empty. Its ${tally.markers.length} marker joint${tally.markers.length===1?'':'s'} are still used${tally.markers.length>9?` — <b>only the 9 shallowest fit</b> in the Markers table`:''}. Get the full casing tally for collars.</div>`+(tally.markers.length?`<table style="max-width:420px"><thead><tr><th>Marker</th><th style="text-align:right">Top</th><th style="text-align:right">Bottom</th></tr></thead><tbody>${tally.markers.slice(0,9).map((m,i)=>`<tr><td>Marker ${i+1}</td><td class="num">${m.top}</td><td class="num">${m.bot}</td></tr>`).join('')}</tbody></table>`:'');return}
   if(c.length>796)w.push(`${c.length} collars — the Collars sheet holds 796, so the deepest ${c.length-796} are left out.`);
   if(tally.markers.length>9)w.push(`${tally.markers.length} marker joints — only the 9 shallowest fit in the Markers table.`);
   $('tallyOut').innerHTML=`<div class="stats"><div class="stat"><b>${c.length}</b><span>collars</span></div><div class="stat"><b>${tally.markers.length}</b><span>markers</span></div>${tally.out?`<div class="stat"><b>${tally.out}</b><span>joints not run (skipped)</span></div>`:''}</div>
@@ -235,7 +255,7 @@ ${tally.markers.length?`<table style="max-width:420px"><thead><tr><th>Marker</th
 }
 function renderDev(){
   if(!survey){$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
-  $('devOut').innerHTML=`<p class="small">Closest survey station to each angle, from ${esc(survey.file)} (${survey.n} stations).</p><table style="max-width:420px"><thead><tr><th>Incl.</th><th style="text-align:right">Depth (m)</th><th style="text-align:right">Station incl.</th></tr></thead><tbody>${survey.dev.map(d=>`<tr><td>${d.t}°</td><td class="num">${d.md??'—'}</td><td class="num">${d.md==null?'<span class="small">never reached</span>':d.inc+'°'+(d.near?' <span class="small">(max)</span>':'')}</td></tr>`).join('')}</tbody></table>`;
+  $('devOut').innerHTML=`<p class="small">Closest survey station to each angle, from ${esc(survey.file)} (${survey.n} stations).</p>${survey.note?`<p class="warn small">${esc(survey.note)}</p>`:''}<table style="max-width:420px"><thead><tr><th>Incl.</th><th style="text-align:right">Depth (m)</th><th style="text-align:right">Station incl.</th></tr></thead><tbody>${survey.dev.map(d=>`<tr><td>${d.t}°</td><td class="num">${d.md??'—'}</td><td class="num">${d.md==null?'<span class="small">never reached</span>':d.inc+'°'+(d.near?' <span class="small">(max)</span>':'')}</td></tr>`).join('')}</tbody></table>`;
 }
 
 /* ---------- Blaster info (remembered on this device) ---------- */
@@ -291,7 +311,7 @@ function renderSum(){
   {const L=lay();items.push(`Notes version: <b>${L.label}</b>${!L.cons&&B.cons.some(x=>x.trim())?' <span class="small">(this version has no consultants list — names not added)</span>':''}`)}
   items.push(st.length?`Plug &amp; perf: <b>${st.length}</b> stages, <b>${plugs}</b> plugs, <b>${perfs}</b> perfs`:'Plug &amp; perf: <span class="small">none — Data Entry depths left blank</span>');
   items.push(sp.mode==='all'?`Shots: <b>${esc(sp.gun)}</b> on every perf`:sp.mode==='each'?`Shots: filled on <b>${sp.filled}</b> of ${sp.total} perfs${sp.filled<sp.total?` <span class="small">(${sp.why})</span>`:''}`:`Shots: <span class="small">left blank (${sp.why})</span>`);
-  items.push(tally?`Collars: <b>${Math.min(tally.collars.length,796)}</b> collars, <b>${Math.min(tally.markers.length,9)}</b> markers`:'Collars: <span class="small">none</span>');
+  items.push(tally?(tally.summary?`Collars: <span class="warn">none — casing summary only</span>, <b>${Math.min(tally.markers.length,9)}</b> markers`:`Collars: <b>${Math.min(tally.collars.length,796)}</b> collars, <b>${Math.min(tally.markers.length,9)}</b> markers`):'Collars: <span class="small">none</span>');
   items.push(survey?`Deviation: ${survey.dev.map(d=>`${d.t}° <b>${d.md??'—'}</b>`).join(' · ')}`:'Deviation: <span class="small">none</span>');
   const nm=k=>B[k].filter(x=>x.trim()).length;
   items.push(`Blaster sheet: ${nm('bic')} blaster${nm('bic')===1?'':'s'} in charge, ${nm('crew')} crew, ${nm('cons')} consultant${nm('cons')===1?'':'s'}, ${B.guns.filter(gunStr).length} gun${B.guns.filter(gunStr).length===1?'':'s'}, ${esc(B.soft)}`);
@@ -336,7 +356,7 @@ function collarLines(){
 function prologueFiles(){
   const col=$('out').value.split('\n').map(num),P=PP.PER,stages=[];
   for(let n=0;n<PP.NST;n++){const b=n*(P+1);stages.push({plug:col[b],perfs:col.slice(b+1,b+1+P)})}
-  return {perfs:PrologueExport.perfsCSV(stages,P===20?'guns20':'guns12'),collars:tally?PrologueExport.collarsCSV(tally.collars.slice(0,796)):null};
+  return {perfs:PrologueExport.perfsCSV(stages,P===20?'guns20':'guns12'),collars:tally&&tally.collars.length?PrologueExport.collarsCSV(tally.collars.slice(0,796)):null};
 }
 const toTxt=rows=>rows.map(r=>r.join('\t')).join('\r\n')+(rows.length?'\r\n':'');
 function renderPreview(){
