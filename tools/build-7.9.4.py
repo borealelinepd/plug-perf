@@ -15,7 +15,8 @@ def cp(a,b):
     shutil.copy(P(a),P(b))
     if b not in order:order.append(b)
 newguid=lambda m:'{'+str(uuid.uuid4()).upper()+'}'
-regen=lambda x:GUID.sub(newguid,x)
+# new GUIDs only for id / uid attributes — never for ext uri="{…}" (those name Excel features, e.g. the cross-sheet colour rules)
+regen=lambda x:re.sub(r'((?:\bid|uid)=")\{[0-9A-Fa-f-]{36}\}(")',lambda m:m.group(1)+newguid(m)+m.group(2),x)
 si=load_si(W)
 sm=sheetmap(W);path=dict(sm);names=[n for n,_ in sm]
 relsOf=lambda p:p.replace('worksheets/','worksheets/_rels/')+'.rels'
