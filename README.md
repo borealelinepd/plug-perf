@@ -9,6 +9,7 @@ Live at https://borealelinepd.github.io/plug-perf/
 
 ## Notes versions
 - `notes-7.9.3.xlsx` — Boreal Notes 7.9.3: 12 guns, 100 stages (default)
+- `notes-7.9.3-stages-101-200.xlsx` — same workbook with every tab, label and link renumbered for stages 101–200 (Stage 101…200, 101I102…199I200, Plug 101… in Data Entry). The app saves it as `<well> Boreal Notes stages 101-200.xlsx` automatically when a well has more than 100 stages; stages 101+ start at D6, and well info, collars, deviation and Blaster are filled the same as the first workbook. A matching `… Prologue Perfs stages 101-200.csv` is saved too (stage numbers 101+)
 - `notes-7.8.1-20-guns.xlsx` — Boreal Notes 7.8.1 for 20 guns: 50 stages, Plug + Perf 1–20 per stage. Consultants list (Blaster F1:F14) and the “Run witnessed by” dropdown (stage sheets E45:I45) added to match 7.9.3; comment box is B47:L50
 
 Picked per well under Well details; the 20-gun version is chosen automatically when a stage has more than 12 perfs.

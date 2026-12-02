@@ -9,8 +9,9 @@ const DEV=[30,45,60,75,90];
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
 const FIELDS=['wUwi','wName','wCo','wProv','wVer','fname','pname','cname','rpname','rcname'];
-const LAY={'12':{per:12,nst:100,file:'notes-7.9.3.xlsx',label:'7.9.3 (12 guns)',cons:true},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true}};
+const LAY={'12':{per:12,nst:200,file:'notes-7.9.3.xlsx',file2:'notes-7.9.3-stages-101-200.xlsx',label:'7.9.3 (12 guns)',cons:true},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
+const second=()=>{const L=lay();return !!L.file2&&PP.stages.some(s=>s.n>100)};
 const useLay=(v,render)=>{const L=LAY[v]||LAY['12'];PP.setLayout(L.per,L.nst,render)};
 
 /* ---------- UWI ---------- */
@@ -335,6 +336,7 @@ function renderSum(){
   const perfs=st.reduce((a,s)=>a+Math.min(s.perfs.length,12),0),plugs=st.filter(s=>s.plug!=='').length;
   {const L=lay();items.push(`Notes version: <b>${L.label}</b>${!L.cons&&B.cons.some(x=>x.trim())?' <span class="small">(this version has no consultants list — names not added)</span>':''}`)}
   items.push(st.length?`Plug &amp; perf: <b>${st.length}</b> stages, <b>${plugs}</b> plugs, <b>${perfs}</b> perfs`:'Plug &amp; perf: <span class="small">none — Data Entry depths left blank</span>');
+  if(second())items.push(`Over 100 stages: stages 1–100 go in the notes workbook, stages 101–${Math.max(...st.map(x=>x.n))} in a second workbook (<b>${esc(name2(dirty.fname?$('fname').value:($('wName').value||'Well').replace(/[\\/:*?"<>|]+/g,'-').trim()+' Boreal Notes.xlsx'))}</b>) with the same well info, collars, deviation and Blaster sheet`);
   items.push(sp.mode==='all'?`Shots: <b>${esc(sp.gun)}</b> on every perf`:sp.mode==='each'?`Shots: filled on <b>${sp.filled}</b> of ${sp.total} perfs${sp.filled<sp.total?` <span class="small">(${sp.why})</span>`:''}`:`Shots: <span class="small">left blank (${sp.why})</span>`);
   items.push(tally?(tally.summary?`Collars: <span class="warn">none — casing summary only</span>, <b>${Math.min(tally.markers.length,9)}</b> markers`:`Collars: <b>${Math.min(tally.collars.length,796)}</b> collars, <b>${Math.min(tally.markers.length,9)}</b> markers`):'Collars: <span class="small">none</span>');
   items.push(survey?`Deviation: ${survey.dev.map(d=>`${d.t}° <b>${d.md??'—'}</b>`).join(' · ')}`:'Deviation: <span class="small">none</span>');
@@ -359,6 +361,7 @@ $('confirmBox').addEventListener('change',e=>{if(e.target.id==='confirmWell'&&cu
 $('wProv').addEventListener('change',()=>{dirty.wProv=1;if(cur())cur().vals.wProv=$('wProv').value});
 $('wVer').addEventListener('change',()=>{dirty.wVer=1;if(cur())cur().vals.wVer=$('wVer').value;useLay($('wVer').value);renderSum()});
 
+const name2=n=>{n=n.trim()||'Boreal Notes.xlsx';return n.replace(/(\.xlsx)?$/i,' stages 101-200.xlsx')};
 /* ---------- Notepad text files ---------- */
 const f2=x=>String(Math.round(x*100)/100);
 function perfLines(){
@@ -381,7 +384,10 @@ function collarLines(){
 function prologueFiles(){
   const col=$('out').value.split('\n').map(num),P=PP.PER,stages=[];
   for(let n=0;n<PP.NST;n++){const b=n*(P+1);stages.push({plug:col[b],perfs:col.slice(b+1,b+1+P)})}
-  return {perfs:PrologueExport.perfsCSV(stages,P===20?'guns20':'guns12'),collars:tally&&tally.collars.length?PrologueExport.collarsCSV(tally.collars.slice(0,796)):null};
+  const lay=P===20?'guns20':'guns12',per=PrologueExport.LAYOUTS[lay].stages;
+  // stages 101–200: same layout, stage numbers carried on
+  const perfs2=second()?PrologueExport.perfsCSV(stages.slice(per,2*per),lay).replace(/(^|\r\n)(\d+),/g,(m,a,n)=>a+(+n+per)+','):null;
+  return {perfs:PrologueExport.perfsCSV(stages.slice(0,per),lay),perfs2,collars:tally&&tally.collars.length?PrologueExport.collarsCSV(tally.collars.slice(0,796)):null};
 }
 const toTxt=rows=>rows.map(r=>r.join('\t')).join('\r\n')+(rows.length?'\r\n':'');
 function renderPreview(){
@@ -413,8 +419,8 @@ function setCells(doc,cells){
 }
 const parseX=s=>new DOMParser().parseFromString(s,'application/xml');
 const serX=d=>{const s=new XMLSerializer().serializeToString(d);return s.startsWith('<?xml')?s:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+s};
-async function buildWorkbook(){
-  const L=lay(),res=await fetch(L.file);if(!res.ok)throw new Error('the blank notes template could not be loaded');
+async function buildWorkbook(part=0){
+  const L=lay(),res=await fetch(part?L.file2:L.file);if(!res.ok)throw new Error('the blank notes template could not be loaded');
   const zip=await JSZip.loadAsync(await res.arrayBuffer());
   const wbDoc=parseX(await zip.file('xl/workbook.xml').async('string')),rel=parseX(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
   const tgt={};for(const r of rel.documentElement.children)tgt[r.getAttribute('Id')]=r.getAttribute('Target');
@@ -422,7 +428,8 @@ async function buildWorkbook(){
   const edits={'Data Entry':new Map(),'Collars':new Map(),'Blaster':new Map()};
   const de=edits['Data Entry'],co=edits['Collars'],bl=edits['Blaster'];
   // Data Entry: depths, well info, shots
-  $('out').value.split('\n').forEach((v,i)=>{const n=num(v);if(n!=null)de.set('D'+(6+i),n)});
+  const blk=100*(L.per+1),off=part*blk;   // one workbook holds 100 stages
+  $('out').value.split('\n').slice(off,off+blk).forEach((v,i)=>{const n=num(v);if(n!=null)de.set('D'+(6+i),n)});
   const txt=id=>$(id).value.trim();
   if(txt('wCo'))de.set('E1',txt('wCo'));
   if(txt('wName')){de.set('E2',txt('wName'));de.set('E3',txt('wName'))}
@@ -430,7 +437,7 @@ async function buildWorkbook(){
   de.set('J2',$('wProv').value);
   const sp=shotPlan();
   if(sp.mode==='all')for(let r=7;r<=6+L.per;r++)de.set('E'+r,sp.gun);
-  else if(sp.mode==='each')sp.per.forEach(p=>de.set('E'+p.row,p.g||''));
+  else if(sp.mode==='each')sp.per.forEach(p=>{const r=p.row-off;if(r>=6&&r<6+blk)de.set('E'+r,p.g||'')});
   // Collars
   if(tally){
     tally.collars.slice(0,796).forEach((v,i)=>co.set('B'+(4+i),v));
@@ -470,11 +477,13 @@ async function freeName(dir,name){
 }
 function jobsFor(){
   const jobs=[];
-  if($('cbX').checked)jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});
+  if($('cbX').checked){jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:()=>buildWorkbook(0)});
+    if(second())jobs.push({name:clean(name2($('fname').value),'.xlsx','Boreal Notes stages 101-200'),type:XT,make:()=>buildWorkbook(1)})}
   if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   const pr=($('cbRP').checked||$('cbRC').checked)?prologueFiles():null;
   if($('cbRP').checked&&PP.stages.length)jobs.push({name:clean($('rpname').value,'.csv','Prologue Perfs'),type:'text/csv',make:async()=>new Blob([pr.perfs],{type:'text/csv;charset=utf-8'})});
+  if($('cbRP').checked&&pr&&pr.perfs2)jobs.push({name:clean($('rpname').value.replace(/(\.csv)?$/i,' stages 101-200.csv'),'.csv','Prologue Perfs stages 101-200'),type:'text/csv',make:async()=>new Blob([pr.perfs2],{type:'text/csv;charset=utf-8'})});
   if($('cbRC').checked&&pr.collars)jobs.push({name:clean($('rcname').value,'.csv','Prologue Collars'),type:'text/csv',make:async()=>new Blob([pr.collars],{type:'text/csv;charset=utf-8'})});
   return jobs;
 }

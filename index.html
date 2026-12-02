@@ -105,7 +105,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="f">UWI / location<input id="wUwi" autocomplete="off"></label>
 <label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
 <label class="f">Company<input id="wCo" autocomplete="off"></label>
-<label class="f">Notes version<select id="wVer"><option value="12">7.9.3 — 12 guns, 100 stages</option><option value="20">7.8.1 — 20 guns, 50 stages</option></select></label>
+<label class="f">Notes version<select id="wVer"><option value="12">7.9.3 — 12 guns, 100 stages (+ 101–200 workbook)</option><option value="20">7.8.1 — 20 guns, 50 stages</option></select></label>
 <label class="f">Province<select id="wProv"><option>Alberta</option><option>British Columbia</option><option>Saskatchewan</option><option>Manitoba</option></select></label>
 </div>
 <div id="uwiWarn"></div>
@@ -180,7 +180,7 @@ ul.w{margin:6px 0;padding-left:20px}
 </details>
 <details style="margin-top:14px"><summary style="cursor:pointer;min-height:32px">Only need the D6 column? Copy it instead</summary>
 <p class="h">Click the Data Entry sheet’s cell <b>D6</b> and paste (Ctrl+V). Use <b>Paste Values</b> so the sheet’s formatting stays. The column fills all 1,300 rows, so old depths are cleared too.</p>
-<div class="row"><button id="copy">Copy column for D6</button><span class="msg" id="copyMsg"></span></div>
+<div class="row"><button id="copy">Copy column for D6</button><button id="copy2" hidden>Copy stages 101+ for D6 of the second workbook</button><span class="msg" id="copyMsg"></span></div>
 <textarea id="out" readonly style="min-height:120px" aria-label="Column output"></textarea>
 <p class="small">Every stage, as it will land beside column C (empty perf rows hidden):</p>
 <div class="scroll" style="max-height:420px"><table id="prev"><thead><tr><th>Row</th><th>C (name)</th><th style="text-align:right">D (depth)</th></tr></thead><tbody></tbody></table></div>
@@ -457,6 +457,7 @@ function output(){
   const ns=stages.filter(s=>s.n>=1&&s.n<=NST).map(s=>s.n);
   for(let n=2;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);  // stage 1 is often toe ports only
   $('out').value=col.join('\n');
+  $('copy2').hidden=!stages.some(s=>s.n>100&&s.n<=NST);
   if(window.PP&&PP.onChange)PP.onChange();
   const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;
   $('stats').innerHTML=`<div class="stat"><b>${stages.length}</b><span>stages</span></div><div class="stat"><b>${plugs}</b><span>plugs</span></div><div class="stat"><b>${perfs}</b><span>perfs</span></div>`;
@@ -464,10 +465,17 @@ function output(){
   $('warns').innerHTML=(mx?`<p class="small"><b>⚑ ${mx} stage${mx===1?' has':'s have'} mixed shots per cluster</b> — set by “Shots per cluster” above (now: ${$('sord').selectedOptions[0].text.toLowerCase()}). Check one against the program.</p>`:'')+(!stages.length?'':w.length?`<div class="warn">Check before pasting:</div><ul class="w">${w.slice(0,30).map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="okc">No problems found.</p>');
   const last=Math.min(NST,Math.max(1,...ns,1));
   let rows='';
-  for(let n=1;n<=last;n++)for(let k=0;k<=PER;k++){const i=(n-1)*(PER+1)+k,v=col[i];if(k>0&&v===''&&k>1)continue;rows+=`<tr><td class="num">${6+i}</td><td>${k?'Perf '+k:'<b>Plug '+n+'</b>'}</td><td class="num">${v}</td></tr>`}
+  for(let n=1;n<=last;n++)for(let k=0;k<=PER;k++){const i=(n-1)*(PER+1)+k,v=col[i];if(k>0&&v===''&&k>1)continue;rows+=`<tr><td class="num">${i>=100*(PER+1)?'2: ':''}${6+i%(100*(PER+1))}</td><td>${k?'Perf '+k:'<b>Plug '+n+'</b>'}</td><td class="num">${v}</td></tr>`}
   $('prev').tBodies[0].innerHTML=rows;
 }
+async function copyPart(part){
+  const blk=100*(PER+1),t=$('out').value.split('\n').slice(part*blk,part*blk+blk).join('\n');
+  try{await navigator.clipboard.writeText(t);$('copyMsg').innerHTML=`<span class="okc">Copied${part?' stages 101+':''} — paste into D6${part?' of the stages 101-200 workbook':''}.</span>`}
+  catch(e){$('copyMsg').innerHTML='<span class="warn">Couldn’t copy — select the column below and press Ctrl+C.</span>'}
+}
+$('copy2').onclick=()=>copyPart(1);
 $('copy').onclick=async()=>{
+  if(stages.some(s=>s.n>100))return copyPart(0);
   const t=$('out').value;
   try{await navigator.clipboard.writeText(t);$('copyMsg').innerHTML='<span class="okc">Copied — paste into D6.</span>'}
   catch(e){$('out').focus();$('out').select();let ok=false;try{ok=document.execCommand('copy')}catch(_){}
