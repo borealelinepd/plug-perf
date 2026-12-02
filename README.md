@@ -52,6 +52,9 @@ Excel recalculates everything when the saved file is opened.
 - Birchcliff “PnP Master” PDF (07-24 pad): “Stage 1 Plug / Stage 1.01…” rows, toe ports skipped, D83 plug kept as the last stage, Shot/Cluster read even when printed off its heading
 - Birchcliff Drilling Casing Tally Report PDF: Top and Cum. printed as one cell, wrapped comment lines, Marker Joints used as markers (pups only when no marker joints), “Left Out” joints ignored
 - Pacesetter survey CSV (H-header and AER style); the survey PDF printout is recognised but the CSV is used when both are loaded
+- ConocoPhillips “Well Perf Sheet” PDF (Inga 04-09 pad, wells L–Q): info block on top (PBTD, toe port, markers), then Int / Plug Set Depth / Cluster Top Depth 1–5 table with a two-row heading; toe port interval left out
+- One casing tally workbook for the whole pad (WellView export with a Pad Code column): split into one tally per well; Item Description used for marker joints
+- Well letters in pad-style names (“L04-09 …”, “L4-09 …”) group files into wells; a legal location shared by every well (the pad's surface location) is not used as a UWI; province set to British Columbia when the survey longitude is west of 120°W; company read from “COMPANY :” survey headers
 - Pacesetter directional survey CSV (H header lines, MD / Incl.)
 - WellView Directional Survey .xlsx (MD / Incl table under the header blocks; warns if not definitive)
 - WellView Casing Summary PDF — grouped joints, so markers only (no collar depths); a joint-by-joint tally is needed for collars

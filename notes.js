@@ -102,19 +102,29 @@ async function readAny(f){
   if(ext==='csv'||ext==='txt')return [{name:'Text',grid:PP.textToGrid(await f.text())}];
   throw new Error('Excel reader did not load — open the app once with signal.');
 }
-const tagOf=n=>{const t=n.replace(/\.[a-z0-9]+$/i,'').split(/[\s_]+/).find(w=>/^[0-9A-Z]$/.test(w));return t||null};
+const tagOf=n=>{const ws=n.replace(/\.[a-z0-9]+$/i,'').split(/[\s_]+/),t=ws.find(w=>/^[0-9A-Z]$/.test(w));if(t)return t;const m=ws.map(w=>w.match(/^([A-Z])\d{1,2}-\d{1,2}$/)).find(Boolean);return m?m[1]:null};   // "A …", or pad-style names "L04-09", "L4-09"
+const tagNameOf=n=>{const w=n.split(/[\s_]+/).find(w=>/^[A-Z]\d{2}-\d{2}$/.test(w));return w||null};
+/* one tally sheet listing every well on the pad (a "Pad Code" / "Well" column): one part per well */
+function splitByWell(x){
+  const h=headerAt(x.grid,TALLY);if(!h)return null;
+  const wi=h.r.findIndex(c=>/^pad\s*code$|^well(\s*(name|id|code))?$|^uwi$/.test(c));if(wi<0)return null;
+  const rows=x.grid.slice(h.row+1),vals=[...new Set(rows.map(r=>String(r[wi]??'').trim()).filter(Boolean))];
+  if(vals.length<2)return null;
+  return vals.map(v=>({name:v,grid:[...x.grid.slice(0,h.row+1),...rows.filter(r=>String(r[wi]??'').trim()===v)],well:v}));
+}
 const labelOf=n=>{const m=n.replace(/_/g,' ').match(/^\s*([A-Za-z][A-Za-z ]{0,24}?)\s+-\s+/);return m?m[1].trim():null};
 async function addFiles(list){
   let bad='';
   for(const f of list){
     $('fileMsg').textContent='Reading '+f.name+'…';
     try{
-      const sheets=(await readAny(f)).flatMap(x=>splitBlocks(x)||[x]);
+      const sheets=(await readAny(f)).flatMap(x=>splitBlocks(x)||[x]).flatMap(x=>splitByWell(x)||[x]);
       sheets.forEach(x=>{x.kind=kindOf(x.grid);if(!x.uwi)x.uwi=uwiOfSheet(x)});
       const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
       const perfSheets=useful.filter(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
-      if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
+      if(useful.some(x=>x.well))useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu,tag:x.well?tagOf(x.well):null,tagName:x.well&&tagNameOf(x.well)}));
+      else if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
       else if(perfSheets.length>1&&perfSheets.length===useful.length)   // one sheet per well (e.g. sheets "0", "A", "B"…)
         perfSheets.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:'perf',uwi:x.uwi,tag:/^[0-9A-Z]{1,2}$/.test(x.name.trim())?x.name.trim():null,label:/^[A-Za-z][A-Za-z ]{1,24}$/.test(x.name.trim())&&x.name.trim().length>2?x.name.trim():null}));
       else parts.push({id:++pid,label:labelOf(f.name),tag:tagOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
@@ -126,7 +136,7 @@ async function addFiles(list){
 /* ---------- tally & survey ---------- */
 function parseTally(g){
   const h=headerAt(g,TALLY);if(!h)return null;
-  const [ti,li]=h.idx,di=h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)),ii=h.r.findIndex(c=>/^in$|^in hole$|^run$/.test(c));
+  const [ti,li]=h.idx,di=(i=>i>=0?i:h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)))(h.r.findIndex(c=>/^item/.test(c))),ii=h.r.findIndex(c=>/^in$|^in hole$|^run\??$/.test(c));
   const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c)),xi=h.r.findIndex(c=>/^exclude/.test(c)),ci=h.r.findIndex(c=>/^letter\s*code|^code$/.test(c));
   const items=[];let out=0,summary=false;
   let ii2=ii;if(ii2>=0&&!g.slice(h.row+1).some(r=>String(r[ii2]??'').trim()))ii2=-1;   // an empty "In" column means nothing
@@ -154,14 +164,17 @@ function parseSurvey(g){
   st.sort((a,b)=>a.md-b.md);
   let company='',note='';
   for(const r of g.slice(0,h.row)){const t=r.join(' ');if(/definitive\?\s*:\s*no|use for calcs\?\s*:\s*no/i.test(t)){note='This survey is marked not definitive (“Definitive?: No” / “Use for Calcs?: No”) — check it’s the final survey.';break}}
-  for(const r of g.slice(0,h.row)){if(/licensee|operator/i.test(String(r[0]))&&String(r[1]).trim()){company=String(r[1]).trim();break}}
+  for(const r of g.slice(0,h.row)){const c0=String(r[0]);if(/directional|survey\s*co|service/i.test(c0))continue;
+    if(/licensee|operator|^\W*(h\s+)?company\b/i.test(c0)){const inl=c0.match(/(?:licensee|operator|company)\s*:\s*(\S.*)$/i);const v=inl?inl[1].trim():String(r[1]??'').trim();if(v){company=v;break}}}
   const dev=DEV.map(t=>{
     const i=st.findIndex((s,k)=>k>0&&s.inc>=t);
     if(i>0){const a=st[i-1],b=st[i],s=Math.abs(a.inc-t)<=Math.abs(b.inc-t)?a:b;return {t,md:Math.round(s.md),inc:s.inc}}
     const mx=st.reduce((a,b)=>b.inc>a.inc?b:a);
     return t-mx.inc<=3?{t,md:Math.round(mx.md),inc:mx.inc,near:1}:{t,md:null};
   });
-  return {dev,company,n:st.length,note};
+  // longitude (to tell BC from Alberta in W6): "121° 36' 46.472 W" or "Long, -119.889"
+  let lon=null;{const t=g.slice(0,h.row+4).map(r=>r.join(' ')).join(' ');const m=t.match(/\b(1[01]\d|12\d)\D{1,3}(\d{1,2})'\s*[\d.]+\s*"?\s*W\b/)||null,d=t.match(/long[^,\d-]*,?\s*(-1[01]\d\.\d+|-12\d\.\d+)/i);lon=m?-(+m[1]+m[2]/60):d?+d[1]:null}
+  return {dev,company,n:st.length,note,lon};
 }
 
 /* ---------- wells ---------- */
@@ -189,13 +202,16 @@ function regroup(){
   for(const p of order){
     let w=null;p.guess=false;
     if(p.force){w=next.find(x=>x.key===p.force);if(!w){w=mkWell(p.force,p.uwi,old);next.push(w)}}
-    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=k.startsWith('tag:')?p.tag:p.label;next.push(w)}else if(p.uwi&&(!w.uwi||(!w.uwi.pre&&p.uwi.pre)))w.uwi=p.uwi}
+    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=k.startsWith('tag:')?(p.tagName||tagNameOf(p.file)||p.tag):p.label;next.push(w)}else if(p.uwi&&(!w.uwi||(!w.uwi.pre&&p.uwi.pre)))w.uwi=p.uwi}
     else if(p.uwi){w=match(p.uwi);if(!w){w=mkWell(keyOf(p.uwi),p.uwi,old);next.push(w)}else if(!w.uwi.pre&&p.uwi.pre)w.uwi=p.uwi}
     else{w=next[0];p.guess=true;if(!w){w=mkWell('nouwi',null,old);next.push(w)}}
     w.parts.push(p);p.well=w.key;
   }
   for(const w of old.values())if(w.pasted&&!next.some(x=>x.key===w.key))next.push(w);
   wells=next;
+  // a bare legal location (no 100/102 prefix) found in several wells is the pad's surface location, not a UWI
+  const bareN={};for(const w of wells)for(const b of new Set(w.parts.map(p=>p.uwi).filter(x=>x&&!x.pre).map(x=>x.base)))bareN[b]=(bareN[b]||0)+1;
+  const padLoc=x=>x&&!x.pre&&bareN[x.base]>1;
   for(const w of wells){
     const pfs=w.parts.filter(p=>p.kind==='perf'),hasSt=p=>p.sheets.some(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
     const pf=pfs.find(hasSt)||pfs[0];
@@ -208,10 +224,13 @@ function regroup(){
       if(p.kind==='tally'&&!w.tally)for(const x of p.sheets){w.tally=parseTally(x.grid);if(w.tally){w.tally.file=p.file;break}}
       if(p.kind==='survey'&&!w.survey)for(const x of p.sheets){w.survey=parseSurvey(x.grid);if(w.survey){w.survey.file=p.file;break}}
     }
-    const u=(w.parts.find(p=>p.kind==='perf'&&p.uwi)||{}).uwi||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
+    const pu=(w.parts.find(p=>p.kind==='perf'&&p.uwi)||{}).uwi;
+    let u=(pu&&pu.pre?pu:null)||w.parts.map(p=>p.uwi).find(x=>x&&x.pre)||pu||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
+    if(padLoc(u)&&w.label)u=null;
     if(u)w.uwi=u;
     if(w.label&&!w.dirty.wName)w.vals.wName=w.label;
     if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName&&!w.label)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
+    if(!w.dirty.wProv&&w.survey&&w.survey.lon!=null&&w.survey.lon<-120.0)w.vals.wProv='British Columbia';   // west of 120°W
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
@@ -236,7 +255,8 @@ function activate(i,fresh){
   renderTally();renderDev();renderWarn();renderSum();renderBar();
 }
 function conflict(w){
-  const us=(w?w.parts:[]).filter(p=>p.uwi);
+  let us=(w?w.parts:[]).filter(p=>p.uwi);
+  if(us.some(p=>p.uwi.pre))us=us.filter(p=>p.uwi.pre);   // a bare legal location (no 100/102) is often the surface location, not the well's UWI
   const bases=new Set(us.map(p=>p.uwi.base)),pres=new Set(us.map(p=>p.uwi.pre).filter(Boolean));
   return {bad:bases.size>1||pres.size>1,us};
 }
