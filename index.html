@@ -206,7 +206,8 @@ function nums(s){
   const m=String(s??'').match(/\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?/g)||[];
   return m.map(x=>Math.round(parseFloat(x.replace(/,/g,''))*1000)/1000);
 }
-function depths(s){const lo=+$('dmin').value||0,hi=+$('dmax').value||1e9;return nums(s).filter(v=>v>=lo&&v<=hi)}
+const r1=v=>Math.round(+(+v).toPrecision(12)*10)/10;   // perf & plug depths: 1 decimal place
+function depths(s){const lo=+$('dmin').value||0,hi=+$('dmax').value||1e9;return nums(s).filter(v=>v>=lo&&v<=hi).map(r1)}
 
 /* ---------- loading ---------- */
 function msg(t,bad){$('loadMsg').innerHTML=bad?`<span class="warn">${esc(t)}</span>`:esc(t)}
@@ -275,7 +276,9 @@ function perfFrom(sheets,name){
   $('sheet').value=String(Math.max(0,sheets.findIndex(x=>x.best)));
   loadSheet();
 }
-function loadSheet(){const x=perfSheets[+$('sheet').value||0];if(x)setGrid(x.grid,perfName+(perfSheets.length>1?' · '+x.name:'')+(x.note||''))}
+// numbers as the spreadsheet shows them (e.g. 9035.5, not the formula's 9035.519999999999)
+const shownGrid=g=>g.map(r=>r.w?r.map((c,i)=>/^-?\d+(\.\d+)?(e-?\d+)?$/i.test(String(c).trim())&&String(r.w[i]??'').trim()?String(r.w[i]).trim():c):r);
+function loadSheet(){const x=perfSheets[+$('sheet').value||0];if(x)setGrid(shownGrid(x.grid),perfName+(perfSheets.length>1?' · '+x.name:'')+(x.note||''))}
 const blankState=()=>({grid:[],roles:[],stages:[],hdr:-1,shotsBy:new Map(),lastUsed:new Set(),sord:'deep',perfSheets:[],perfName:'',sheet:'0',msg:''});
 function getState(){return {grid,roles,stages,hdr,shotsBy,lastUsed,sord,perfSheets,perfName,sheet:$('sheet').value,msg:$('loadMsg').innerHTML}}
 function setState(s){
@@ -397,7 +400,7 @@ function build(){
     });
     if(top==null&&bot==null&&perfV.length===2&&Math.abs(perfV[0]-perfV[1])<=3){const [a,c]=perfV;top=Math.min(a,c);bot=Math.max(a,c);perfV=[]}
     if(toeD.size&&!plugV.length)perfV=perfV.filter(d=>!toeD.has(d));
-    if(top!=null||bot!=null){const v=top==null?bot:bot==null?top:tb==='top'?Math.min(top,bot):tb==='bot'?Math.max(top,bot):(top+bot)/2;perfV.push(+v.toFixed(2))}
+    if(top!=null||bot!=null){const v=top==null?bot:bot==null?top:tb==='top'?Math.min(top,bot):tb==='bot'?Math.max(top,bot):(top+bot)/2;perfV.push(r1(v))}
     if(!plugV.length&&!perfV.length)return;
     if(isPlug&&!plugV.length){plugV=[perfV.shift()];perfV=[]}
     if(defer){pending=plugV.length?plugV[0]:perfV[0];used.add(ri);return}
@@ -446,8 +449,8 @@ function renderStages(){
 $('stages').addEventListener('change',e=>{
   const t=e.target,s=stages[t.dataset.i];if(!s)return;
   if(t.dataset.k==='n')s.n=parseInt(t.value)||s.n;
-  else if(t.dataset.k==='plug'){const v=nums(t.value);s.plug=v.length?v[0]:''}
-  else s.perfs=nums(t.value);
+  else if(t.dataset.k==='plug'){const v=nums(t.value);s.plug=v.length?r1(v[0]):''}
+  else s.perfs=nums(t.value).map(r1);
   stages.sort((a,b)=>a.n-b.n);renderStages();
 });
 $('sord').addEventListener('change',()=>{sord=$('sord').value;renderStages()});

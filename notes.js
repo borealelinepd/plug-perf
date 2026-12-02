@@ -46,13 +46,13 @@ function splitBlocks(x){
   for(let i=0;i<Math.min(g.length,80);i++){
     const cols=g[i].map((c,j)=>/^stage\b/i.test(String(c).trim())?j:-1).filter(j=>j>=0);
     if(cols.length<2)continue;
-    const bl=cols.map((c0,k)=>{const c1=k+1<cols.length?cols[k+1]:W,sub=g.map(r=>r.slice(c0,c1));return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,i)))}});
+    const bl=cols.map((c0,k)=>{const c1=k+1<cols.length?cols[k+1]:W,sub=g.map(r=>rsl(r,c0,c1));return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,i)))}});
     if(new Set(bl.map(b=>b.uwi&&b.uwi.base)).size>1)return bl;
     // same headings repeated across the sheet with no UWIs = one well's table wrapped into columns: stack the blocks
     const h0=bl[0].grid[i].map(c=>String(c).trim().toLowerCase()).filter(Boolean).join('|');
     if(bl.every(b=>b.grid[i].map(c=>String(c).trim().toLowerCase()).filter(Boolean).join('|').startsWith(h0.split('|').slice(0,3).join('|')))){
-      const w=Math.max(...bl.map(b=>b.grid[i].length)),pad=r=>{const a=[...r];while(a.length<w)a.push('');return a};
-      return [{name:x.name,grid:[...g.slice(0,i).map(r=>pad(r.slice(cols[0],cols[0]+w))),pad(bl[0].grid[i]),...bl.flatMap(b=>b.grid.slice(i+1).map(pad))],uwi:uwiIn(txt(g.slice(0,i)))}];
+      const w=Math.max(...bl.map(b=>b.grid[i].length)),pad=r=>rpad(r,w);
+      return [{name:x.name,grid:[...g.slice(0,i).map(r=>pad(rsl(r,cols[0],cols[0]+w))),pad(bl[0].grid[i]),...bl.flatMap(b=>b.grid.slice(i+1).map(pad))],uwi:uwiIn(txt(g.slice(0,i)))}];
     }
   }
   const heads=[];
@@ -64,6 +64,9 @@ function splitBlocks(x){
   }
   return null;
 }
+// row slices that keep the displayed text (row.w) with them
+const rsl=(r,a,b)=>{const x=r.slice(a,b);if(r.w)x.w=r.w.slice(a,b);return x};
+const rpad=(r,w)=>{const a=[...r];if(r.w)a.w=[...r.w];while(a.length<w){a.push('');if(a.w)a.w.push('')}return a};
 const KW=/stage|stg|plug|perf|cluster|top|bottom|btm|depth|\bmd\b|mkb|interval/i;
 /* ---------- reading ---------- */
 const low=r=>r.map(c=>String(c??'').trim().toLowerCase());
@@ -93,9 +96,11 @@ async function readAny(f){
     const wb=ext==='csv'||ext==='txt'?XLSX.read(await f.text(),{type:'string'}):XLSX.read(await f.arrayBuffer(),{type:'array'});
     return wb.SheetNames.map(n=>{
       const ws=wb.Sheets[n],grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true}).map(r=>r.map(c=>c==null?'':String(c)));
+      const shown=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false,blankrows:true});   // text as Excel shows it (number formats applied)
+      grid.forEach((r,i)=>{const w=shown[i];if(w)r.w=w.map(c=>c==null?'':String(c))});
       // Excel shows only the top-left value of a merged block; old values hidden inside it must not be read
       const o=ws['!ref']&&XLSX.utils.decode_range?XLSX.utils.decode_range(ws['!ref']).s:{r:0,c:0};
-      for(const m of ws['!merges']||[])for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++){if(r===m.s.r&&c===m.s.c)continue;const row=grid[r-o.r];if(row&&c-o.c<row.length)row[c-o.c]=''}
+      for(const m of ws['!merges']||[])for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++){if(r===m.s.r&&c===m.s.c)continue;const row=grid[r-o.r];if(row&&c-o.c<row.length){row[c-o.c]='';if(row.w)row.w[c-o.c]=''}}
       return {name:n,grid};
     });
   }

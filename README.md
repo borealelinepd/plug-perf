@@ -42,6 +42,10 @@ Excel recalculates everything when the saved file is opened.
 - Joints marked as not run in the tally are skipped
 - Blaster info is remembered on each device
 
+## Rounding
+- Plug & perf depths: 1 decimal place, taken from the number as the spreadsheet shows it (its number format), not the formula's full value — e.g. 9035.519999999999 shown as 9035.5 → 9035.5. PDFs and pasted text are rounded to 1 decimal.
+- Collars and markers: 2 decimal places.
+
 ## Program styles tested
 - Plug & Perf Table PDF, stage blocks three across (ALPHA 102/3-34-065-05W6)
 - Liner Design .xlsx, P&P sheet (103/01-32-042-04W5, 102/16-02-042-04W5)
