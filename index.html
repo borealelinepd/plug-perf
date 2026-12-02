@@ -450,7 +450,7 @@ function output(){
   }
   for(const s of stages)if(s.shotList&&s.shotList.length!==s.perfs.length)w.push(`Stage ${s.n}: the shots pattern (${s.shotList.join(',')}) has ${s.shotList.length} clusters but the stage has ${s.perfs.length} perfs.`);
   const ns=stages.filter(s=>s.n>=1&&s.n<=NST).map(s=>s.n);
-  for(let n=1;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);
+  for(let n=2;ns.length&&n<Math.max(...ns);n++)if(!seen.has(n))w.push(`Stage ${n} is missing.`);  // stage 1 is often toe ports only
   $('out').value=col.join('\n');
   if(window.PP&&PP.onChange)PP.onChange();
   const perfs=stages.reduce((a,s)=>a+Math.min(s.perfs.length,PER),0),plugs=stages.filter(s=>s.plug!=='').length;

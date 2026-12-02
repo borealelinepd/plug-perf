@@ -46,6 +46,9 @@ Excel recalculates everything when the saved file is opened.
 - Liner Design .xlsx, P&P sheet (103/01-32-042-04W5, 102/16-02-042-04W5)
 - Perforation Table .xlsx with several wells side by side on one sheet, UWI above each block; shots per cluster read from Perf Details like “(2,2,2,2,3,3)”, most shots on the deepest perfs by default; “Shots per cluster” switches the whole well to as-listed or shallowest (AVN Hz PCOUPES 1-3-76-13W6M: 100/01-36, 100/03-36, 100/01-08, 102/05-09)
 - Paramount “Perf Workbook” .xlsx (Willesden Green pad: Alpha–Foxtrot): “Bridge Plug N” row above each stage, Hydraulic Stage toe sleeves, # Perf Shots per cluster, notes below the table ignored
+- Shell “Perf Tables” .xlsx (GB 3-2-81-21W6M pad): one sheet per well (0, A–E), each well's stage list wrapped across column blocks — stacked back into one list; hidden values inside merged cells ignored
+- Shell Production Casing Tally .xlsm (as run): joint-by-joint Top Depth, Exclude = Y skipped, FJ/PUP letter codes as markers
+- Pacesetter directional survey CSV (H header lines, MD / Incl.)
 - WellView Directional Survey .xlsx (MD / Incl table under the header blocks; warns if not definitive)
 - WellView Casing Summary PDF — grouped joints, so markers only (no collar depths); a joint-by-joint tally is needed for collars
 - Casing tally .xlsx with Top / Length / In columns (Spartan Delta 102/16-02-042-04W5)

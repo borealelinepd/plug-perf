@@ -47,6 +47,12 @@ function splitBlocks(x){
     if(cols.length<2)continue;
     const bl=cols.map((c0,k)=>{const c1=k+1<cols.length?cols[k+1]:W,sub=g.map(r=>r.slice(c0,c1));return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,i)))}});
     if(new Set(bl.map(b=>b.uwi&&b.uwi.base)).size>1)return bl;
+    // same headings repeated across the sheet with no UWIs = one well's table wrapped into columns: stack the blocks
+    const h0=bl[0].grid[i].map(c=>String(c).trim().toLowerCase()).filter(Boolean).join('|');
+    if(bl.every(b=>b.grid[i].map(c=>String(c).trim().toLowerCase()).filter(Boolean).join('|').startsWith(h0.split('|').slice(0,3).join('|')))){
+      const w=Math.max(...bl.map(b=>b.grid[i].length)),pad=r=>{const a=[...r];while(a.length<w)a.push('');return a};
+      return [{name:x.name,grid:[...g.slice(0,i).map(r=>pad(r.slice(cols[0],cols[0]+w))),pad(bl[0].grid[i]),...bl.flatMap(b=>b.grid.slice(i+1).map(pad))],uwi:uwiIn(txt(g.slice(0,i)))}];
+    }
   }
   const heads=[];
   g.forEach((r,i)=>{const t=r.map(c=>String(c).trim().toLowerCase());if(t.some(c=>/^stage\b/.test(c))&&t.filter(c=>KW.test(c)).length>=2)heads.push(i)});
@@ -83,11 +89,18 @@ async function readAny(f){
   }
   if(typeof XLSX!=='undefined'){
     const wb=ext==='csv'||ext==='txt'?XLSX.read(await f.text(),{type:'string'}):XLSX.read(await f.arrayBuffer(),{type:'array'});
-    return wb.SheetNames.map(n=>({name:n,grid:XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,defval:'',raw:true}).map(r=>r.map(c=>c==null?'':String(c)))}));
+    return wb.SheetNames.map(n=>{
+      const ws=wb.Sheets[n],grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true}).map(r=>r.map(c=>c==null?'':String(c)));
+      // Excel shows only the top-left value of a merged block; old values hidden inside it must not be read
+      const o=ws['!ref']&&XLSX.utils.decode_range?XLSX.utils.decode_range(ws['!ref']).s:{r:0,c:0};
+      for(const m of ws['!merges']||[])for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++){if(r===m.s.r&&c===m.s.c)continue;const row=grid[r-o.r];if(row&&c-o.c<row.length)row[c-o.c]=''}
+      return {name:n,grid};
+    });
   }
   if(ext==='csv'||ext==='txt')return [{name:'Text',grid:PP.textToGrid(await f.text())}];
   throw new Error('Excel reader did not load — open the app once with signal.');
 }
+const tagOf=n=>{const t=n.replace(/\.[a-z0-9]+$/i,'').split(/[\s_]+/).find(w=>/^[0-9A-Z]$/.test(w));return t||null};
 const labelOf=n=>{const m=n.replace(/_/g,' ').match(/^\s*([A-Za-z][A-Za-z ]{0,24}?)\s+-\s+/);return m?m[1].trim():null};
 async function addFiles(list){
   let bad='';
@@ -98,8 +111,11 @@ async function addFiles(list){
       sheets.forEach(x=>{x.kind=kindOf(x.grid);if(!x.uwi)x.uwi=uwiOfSheet(x)});
       const fu=uwiOfFile(f.name,sheets.map(x=>x.grid)),useful=sheets.filter(x=>x.kind!=='none');
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
+      const perfSheets=useful.filter(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
       if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
-      else parts.push({id:++pid,label:labelOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
+      else if(perfSheets.length>1&&perfSheets.length===useful.length)   // one sheet per well (e.g. sheets "0", "A", "B"…)
+        perfSheets.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:'perf',uwi:x.uwi,tag:/^[0-9A-Z]{1,2}$/.test(x.name.trim())?x.name.trim():null,label:/^[A-Za-z][A-Za-z ]{1,24}$/.test(x.name.trim())&&x.name.trim().length>2?x.name.trim():null}));
+      else parts.push({id:++pid,label:labelOf(f.name),tag:tagOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
     }catch(e){bad+=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span><br>`}
   }
   $('fileMsg').innerHTML=bad;
@@ -109,18 +125,19 @@ async function addFiles(list){
 function parseTally(g){
   const h=headerAt(g,TALLY);if(!h)return null;
   const [ti,li]=h.idx,di=h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)),ii=h.r.findIndex(c=>/^in$|^in hole$|^run$/.test(c));
-  const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c));
+  const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c)),xi=h.r.findIndex(c=>/^exclude/.test(c)),ci=h.r.findIndex(c=>/^letter\s*code|^code$/.test(c));
   const items=[];let out=0,summary=false;
   for(const r of g.slice(h.row+1)){
     const top=num(r[ti]),len=num(r[li]);
     if(ii>=0&&len!=null&&!/^(1|y|yes|x|true|✓)$/i.test(String(r[ii]).trim())){out++;continue}
+    if(xi>=0&&len!=null&&/^(y|yes|x|out)$/i.test(String(r[xi]).trim())){out++;continue}
     if(top==null||top<-30||top>12000)continue;
     if(ji>=0&&num(r[ji])>1)summary=true;   // grouped joints ("244 Casing Joints") = casing summary, not a tally
-    items.push({top,len:len||0,desc:di>=0?String(r[di]):''});
+    items.push({top,len:len||0,desc:(di>=0?String(r[di]):'')+(ci>=0&&/^(FJ|PUP|MJ)$/i.test(String(r[ci]).trim())?' marker':'')});
   }
   if(!items.length)return null;
   const collars=summary?[]:[...new Set(items.map(i=>i.top))].sort((a,b)=>a-b);
-  const markers=items.filter(i=>/marker|pup/i.test(i.desc)&&!/toe/i.test(i.desc)).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
+  const markers=items.filter(i=>/marker|pup|flag\s*joint/i.test(i.desc)&&!/toe|hanger/i.test(i.desc)).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
   return {collars,markers,out,summary};
 }
 function parseSurvey(g){
@@ -160,12 +177,13 @@ function regroup(){
   const use=parts.filter(p=>p.kind!=='none');
   // files sharing a name label ("Alpha - …") go together even if their UWIs disagree
   const labN={};use.forEach(p=>{if(p.label)labN[p.label]=(labN[p.label]||0)+1});
-  const labOf=p=>!p.force&&p.label&&labN[p.label]>1?'label:'+p.label:null;
+  const tagN={};use.forEach(p=>{if(p.tag&&!(p.label&&labN[p.label]>1))tagN[p.tag]=(tagN[p.tag]||0)+1});
+  const labOf=p=>p.force?null:p.label&&labN[p.label]>1?'label:'+p.label:p.tag&&tagN[p.tag]>1&&new Set(use.filter(q=>q.tag===p.tag).map(q=>q.kind)).size>1?'tag:'+p.tag:null;
   const order=[...use.filter(p=>p.force),...use.filter(p=>!p.force&&labOf(p)),...use.filter(p=>!p.force&&!labOf(p)&&p.uwi),...use.filter(p=>!p.force&&!labOf(p)&&!p.uwi)];
   for(const p of order){
     let w=null;p.guess=false;
     if(p.force){w=next.find(x=>x.key===p.force);if(!w){w=mkWell(p.force,p.uwi,old);next.push(w)}}
-    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=p.label;next.push(w)}}
+    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=k.startsWith('tag:')?p.tag:p.label;next.push(w)}}
     else if(p.uwi){w=match(p.uwi);if(!w){w=mkWell(keyOf(p.uwi),p.uwi,old);next.push(w)}else if(!w.uwi.pre&&p.uwi.pre)w.uwi=p.uwi}
     else{w=next[0];p.guess=true;if(!w){w=mkWell('nouwi',null,old);next.push(w)}}
     w.parts.push(p);p.well=w.key;
