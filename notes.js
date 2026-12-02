@@ -55,11 +55,11 @@ function splitBlocks(x){
     }
   }
   const heads=[];
-  g.forEach((r,i)=>{const t=r.map(c=>String(c).trim().toLowerCase());if(t.some(c=>/^stage\b/.test(c))&&t.filter(c=>KW.test(c)).length>=2)heads.push(i)});
+  g.forEach((r,i)=>{const t=r.map(c=>String(c).trim().toLowerCase());if(t.some(c=>/^stage\b/.test(c))&&t.filter(c=>KW.test(c)).length>=2&&!t.some(c=>/\d{3}/.test(c)))heads.push(i)});   // heading rows hold no depths
   if(heads.length>=2){
     const starts=heads.map((h,k)=>{let s=h;while(s>(k?heads[k-1]+1:0)&&s>h-6&&!uwiIn(txt([g[s]])))s--;return uwiIn(txt([g[s]]))?s:h});
     const bl=starts.map((s,k)=>{const sub=g.slice(s,k+1<starts.length?starts[k+1]:g.length);return {name:`${x.name} · well ${k+1}`,grid:sub,uwi:uwiIn(txt(sub.slice(0,heads[k]-s+1)))}});
-    if(new Set(bl.map(b=>b.uwi&&b.uwi.base)).size>1)return bl;
+    if(new Set(bl.map(b=>b.uwi&&b.uwi.base).filter(Boolean)).size>1)return bl;
   }
   return null;
 }
@@ -74,6 +74,7 @@ const SURV=[/^(md|measured\s*depth)\b(?!.*tie)/,/^incl?(ination)?\b(?!.*tie)/],T
 function kindOf(g){
   if(headerAt(g,SURV))return 'survey';
   if(headerAt(g,TALLY))return 'tally';
+  if(!headerAt(g,[/^stage\b|^interval$/])&&/directional\s+survey|survey\s+report|definitive\s+survey/i.test(g.slice(0,40).flat().join(' ')))return 'survey';   // survey printouts (plots + text tables)
   const d=g.flat().filter(c=>{const n=num(c);return n!=null&&n>=200&&n<=9999}).length;
   return d>=3?'perf':'none';
 }
@@ -127,17 +128,21 @@ function parseTally(g){
   const [ti,li]=h.idx,di=h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)),ii=h.r.findIndex(c=>/^in$|^in hole$|^run$/.test(c));
   const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c)),xi=h.r.findIndex(c=>/^exclude/.test(c)),ci=h.r.findIndex(c=>/^letter\s*code|^code$/.test(c));
   const items=[];let out=0,summary=false;
+  let ii2=ii;if(ii2>=0&&!g.slice(h.row+1).some(r=>String(r[ii2]??'').trim()))ii2=-1;   // an empty "In" column means nothing
   for(const r of g.slice(h.row+1)){
-    const top=num(r[ti]),len=num(r[li]);
-    if(ii>=0&&len!=null&&!/^(1|y|yes|x|true|✓)$/i.test(String(r[ii]).trim())){out++;continue}
+    const len=num(r[li]);let top=num(r[ti]);
+    if(top==null&&len!=null)for(const c of [r[ti],r[ti+1]]){const m=String(c??'').trim().match(/^(\d[\d,]*\.\d+)\s+\d[\d,]*\.?\d*$/);if(m){top=num(m[1]);break}}   // PDF tallies: Top and Cum. read as one cell
+    if(ii2>=0&&len!=null&&!/^(1|y|yes|x|true|✓)$/i.test(String(r[ii2]).trim())){out++;continue}
     if(xi>=0&&len!=null&&/^(y|yes|x|out)$/i.test(String(r[xi]).trim())){out++;continue}
     if(top==null||top<-30||top>12000)continue;
     if(ji>=0&&num(r[ji])>1)summary=true;   // grouped joints ("244 Casing Joints") = casing summary, not a tally
-    items.push({top,len:len||0,desc:(di>=0?String(r[di]):'')+(ci>=0&&/^(FJ|PUP|MJ)$/i.test(String(r[ci]).trim())?' marker':'')});
+    items.push({top:+top.toFixed(2),len:len||0,desc:(di>=0?String(r[di]):'')+(ci>=0&&/^(FJ|PUP|MJ)$/i.test(String(r[ci]).trim())?' marker':'')});
   }
   if(!items.length)return null;
+  if(items.length>=60)summary=false;   // a real tally has many rows; "Joint" here is the joint number
   const collars=summary?[]:[...new Set(items.map(i=>i.top))].sort((a,b)=>a-b);
-  const markers=items.filter(i=>/marker|pup|flag\s*joint/i.test(i.desc)&&!/toe|hanger/i.test(i.desc)).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
+  const named=items.filter(i=>/marker|flag\s*joint/i.test(i.desc)&&!/toe|hanger/i.test(i.desc));
+  const markers=(named.length?named:items.filter(i=>/pup/i.test(i.desc)&&!/toe|hanger/i.test(i.desc))).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
   return {collars,markers,out,summary};
 }
 function parseSurvey(g){
@@ -183,7 +188,7 @@ function regroup(){
   for(const p of order){
     let w=null;p.guess=false;
     if(p.force){w=next.find(x=>x.key===p.force);if(!w){w=mkWell(p.force,p.uwi,old);next.push(w)}}
-    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=k.startsWith('tag:')?p.tag:p.label;next.push(w)}}
+    else if(labOf(p)){const k=labOf(p);w=next.find(x=>x.key===k);if(!w){w=mkWell(k,p.uwi,old);w.label=k.startsWith('tag:')?p.tag:p.label;next.push(w)}else if(p.uwi&&(!w.uwi||(!w.uwi.pre&&p.uwi.pre)))w.uwi=p.uwi}
     else if(p.uwi){w=match(p.uwi);if(!w){w=mkWell(keyOf(p.uwi),p.uwi,old);next.push(w)}else if(!w.uwi.pre&&p.uwi.pre)w.uwi=p.uwi}
     else{w=next[0];p.guess=true;if(!w){w=mkWell('nouwi',null,old);next.push(w)}}
     w.parts.push(p);p.well=w.key;
@@ -191,12 +196,14 @@ function regroup(){
   for(const w of old.values())if(w.pasted&&!next.some(x=>x.key===w.key))next.push(w);
   wells=next;
   for(const w of wells){
-    const pf=w.parts.find(p=>p.kind==='perf');
+    const pfs=w.parts.filter(p=>p.kind==='perf'),hasSt=p=>p.sheets.some(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
+    const pf=pfs.find(hasSt)||pfs[0];
     if(pf&&pf.id!==w.perfPart&&!w.pasted){PP.setState(PP.blankState());PP.perfFrom(pf.sheets.filter(x=>x.kind==='perf').map((x,i)=>({...x,best:i===0})).concat(pf.sheets.filter(x=>x.kind!=='perf')),pf.file);w.state=PP.getState();w.perfPart=pf.id}
     if(!pf&&!w.pasted){w.state=PP.blankState();w.perfPart=null}
     if(!w.state)w.state=PP.blankState();
     w.tally=null;w.survey=null;
-    for(const p of w.parts){
+    const pref=[...w.parts].sort((a,b)=>(/\.pdf$/i.test(a.file)?1:0)-(/\.pdf$/i.test(b.file)?1:0));
+    for(const p of pref){
       if(p.kind==='tally'&&!w.tally)for(const x of p.sheets){w.tally=parseTally(x.grid);if(w.tally){w.tally.file=p.file;break}}
       if(p.kind==='survey'&&!w.survey)for(const x of p.sheets){w.survey=parseSurvey(x.grid);if(w.survey){w.survey.file=p.file;break}}
     }
@@ -253,7 +260,7 @@ $('wellBar').addEventListener('click',e=>{const b=e.target.closest('[data-w]');i
 function renderFiles(){
   const opts=p=>wells.map(w=>`<option value="${esc(w.key)}"${w.key===p.well?' selected':''}>${esc(wLabel(w))}</option>`).join('')+'<option value="__new">New well…</option>';
   $('files').innerHTML=parts.length?`<div class="scroll" style="max-height:none;margin-top:12px"><table class="ftab"><thead><tr><th>File</th><th>Read as</th><th>Well</th><th>UWI</th><th></th></tr></thead><tbody>${parts.map(p=>`<tr><td>${esc(p.file)}</td><td><select data-k="${p.id}" aria-label="Read ${esc(p.file)} as">${KINDS.map(([v,l])=>`<option value="${v}"${v===p.kind?' selected':''}>${l}</option>`).join('')}</select></td><td>${p.kind==='none'?'<span class="small">—</span>':`<select data-wk="${p.id}" aria-label="Well for ${esc(p.file)}">${opts(p)}</select>`}</td><td>${p.uwi?esc(p.uwi.full):'<span class="small">not found</span>'}</td><td><button class="x" data-del="${p.id}" aria-label="Remove ${esc(p.file)}">×</button></td></tr>`).join('')}</tbody></table></div>`:'';
-  const dup=wells.map(w=>['perf','tally','survey'].filter(k=>w.parts.filter(p=>p.kind===k).length>1).map(k=>`${esc(wLabel(w))}: more than one ${KINDS.find(x=>x[0]===k)[1].toLowerCase()} file — only the first is used`)).flat();
+  const dup=wells.map(w=>['perf','tally','survey'].filter(k=>w.parts.filter(p=>p.kind===k).length>1).map(k=>{const used=(k==='tally'?w.tally:k==='survey'?w.survey:null);return `${esc(wLabel(w))}: more than one ${KINDS.find(x=>x[0]===k)[1].toLowerCase()} file — using ${esc(used?used.file:w.parts.find(p=>p.kind===k).file)}`})).flat();
   $('fileMsg').innerHTML=($('fileMsg').innerHTML.includes('Could not')?$('fileMsg').innerHTML:'')+(dup.length?`<span class="warn">${dup.join('<br>')}</span>`:'')+(wells.length>1?`<p class="okc">${wells.length} wells found — switch between them with the Wells bar below.</p>`:'');
 }
 const byId=id=>parts.find(p=>p.id===+id);

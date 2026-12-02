@@ -244,6 +244,10 @@ function guessRoles(){
   head.forEach((h,i)=>{const r=roleOf(h);if(r)roles[i]=r});
   const noneFound=!roles.some(r=>r!=='ignore'&&r!=='stage');
   const body=grid.slice(hdr+1);
+  // PDF tables: a column of "Stage 1 Plug / Stage 1.01…" under a blank heading is the stage column
+  if(!roles.includes('stage'))for(let i=0;i<w;i++){if(head[i].trim())continue;const col=body.map(r=>r[i]).filter(c=>c);if(col.length&&col.filter(c=>/^(stage|stg)\s*#?\s*\d/i.test(c)).length/col.length>.5){roles[i]='stage';break}}
+  // PDF tables: shot counts printed just left/right of their "Shots" heading
+  {const k=roles.indexOf('shots');if(k>=0&&!body.some(r=>/^\d/.test(String(r[k]||'').trim())))for(const j of [k-1,k+1]){if(j<0||j>=w||head[j].trim())continue;const col=body.map(r=>r[j]).filter(c=>c);if(col.length&&col.filter(c=>/^\d{1,2}$/.test(c)).length/col.length>.9){roles[k]='ignore';roles[j]='shots';break}}}
   for(let i=0;i<w;i++){
     if(roles[i]!=='ignore'||(!noneFound&&head[i].trim()))continue;
     const col=body.map(r=>r[i]).filter(c=>c);
@@ -362,6 +366,7 @@ function build(){
     if(st==null&&!defer){const m=txt.match(STAGERE);if(m)st=+m[1]}
     if(st!=null){if(pending!=null&&st!==cur){const s0=get(st);if(s0.plug==='')s0.plug=pending;pending=null}cur=st;anyStage=true}
     if(TOE.test(txt)&&$('toe').value==='skip'){if(cur!=null)get(cur);return}
+    if(st==null&&/date\s*printed|\bgenerated\b|page\s*\d+\s*of\s*\d+|subject to change/i.test(txt))return;   // page headers/footers in PDFs
     if(cur!=null&&/shot/i.test(txt)){ // shots per cluster written in the stage's details, e.g. "(2,2,2,3,3)" or "3 shots/cluster"
       const st0=get(cur),l=txt.match(/\((\d{1,2}(?:\s*,\s*\d{1,2})+)\)/),e=txt.match(/(\d{1,2})\s*shots?\s*\/\s*cluster/gi);
       if(l&&!st0.shotList)st0.shotList=l[1].split(',').map(Number);

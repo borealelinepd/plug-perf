@@ -48,6 +48,9 @@ Excel recalculates everything when the saved file is opened.
 - Paramount “Perf Workbook” .xlsx (Willesden Green pad: Alpha–Foxtrot): “Bridge Plug N” row above each stage, Hydraulic Stage toe sleeves, # Perf Shots per cluster, notes below the table ignored
 - Shell “Perf Tables” .xlsx (GB 3-2-81-21W6M pad): one sheet per well (0, A–E), each well's stage list wrapped across column blocks — stacked back into one list; hidden values inside merged cells ignored
 - Shell Production Casing Tally .xlsm (as run): joint-by-joint Top Depth, Exclude = Y skipped, FJ/PUP letter codes as markers
+- Birchcliff “PnP Master” PDF (07-24 pad): “Stage 1 Plug / Stage 1.01…” rows, toe ports skipped, D83 plug kept as the last stage, Shot/Cluster read even when printed off its heading
+- Birchcliff Drilling Casing Tally Report PDF: Top and Cum. printed as one cell, wrapped comment lines, Marker Joints used as markers (pups only when no marker joints), “Left Out” joints ignored
+- Pacesetter survey CSV (H-header and AER style); the survey PDF printout is recognised but the CSV is used when both are loaded
 - Pacesetter directional survey CSV (H header lines, MD / Incl.)
 - WellView Directional Survey .xlsx (MD / Incl table under the header blocks; warns if not definitive)
 - WellView Casing Summary PDF — grouped joints, so markers only (no collar depths); a joint-by-joint tally is needed for collars
