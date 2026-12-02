@@ -9,7 +9,7 @@ const DEV=[30,45,60,75,90];
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
 const FIELDS=['wUwi','wName','wCo','wProv','wVer','fname','pname','cname','rpname','rcname'];
-const LAY={'12':{per:12,nst:100,file:'notes-7.9.3.xlsx',label:'7.9.3 (12 guns)',cons:true},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:false}};
+const LAY={'12':{per:12,nst:100,file:'notes-7.9.3.xlsx',label:'7.9.3 (12 guns)',cons:true},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const useLay=(v,render)=>{const L=LAY[v]||LAY['12'];PP.setLayout(L.per,L.nst,render)};
 
