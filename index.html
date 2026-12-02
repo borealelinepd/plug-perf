@@ -105,6 +105,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="f">UWI / location<input id="wUwi" autocomplete="off"></label>
 <label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
 <label class="f">Company<input id="wCo" autocomplete="off"></label>
+<label class="f">Notes version<select id="wVer"><option value="12">7.9.3 — 12 guns, 100 stages</option><option value="20">7.8.1 — 20 guns, 50 stages</option></select></label>
 <label class="f">Province<select id="wProv"><option>Alberta</option><option>British Columbia</option><option>Saskatchewan</option><option>Manitoba</option></select></label>
 </div>
 <div id="uwiWarn"></div>
@@ -166,11 +167,13 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="ochk"><input type="checkbox" id="cbX" checked> Notes workbook</label><input id="fname" autocomplete="off" aria-label="Notes file name">
 <label class="ochk"><input type="checkbox" id="cbP" checked> Perfs text file</label><input id="pname" autocomplete="off" aria-label="Perfs text file name">
 <label class="ochk"><input type="checkbox" id="cbC" checked> Collars text file</label><input id="cname" autocomplete="off" aria-label="Collars text file name">
+<label class="ochk"><input type="checkbox" id="cbRP" checked> Prologue perfs CSV</label><input id="rpname" autocomplete="off" aria-label="Prologue perfs file name">
+<label class="ochk"><input type="checkbox" id="cbRC" checked> Prologue collars CSV</label><input id="rcname" autocomplete="off" aria-label="Prologue collars file name">
 </div>
 <div id="confirmBox"></div>
 <div class="row"><button class="pri" id="save">Save this well</button><span class="msg" id="saveMsg"></span></div>
 <div id="allWells"></div>
-<p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out.</p>
+<p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out. The Prologue CSVs replace the Prologue sheets and macro from Boreal Notes 8.0 PRO.</p>
 <details style="margin-top:10px"><summary style="cursor:pointer;min-height:32px">Preview the text files</summary>
 <p class="small" id="pvPLabel"></p><pre id="pvP" class="pv"></pre>
 <p class="small" id="pvCLabel"></p><pre id="pvC" class="pv"></pre>
@@ -192,7 +195,8 @@ ul.w{margin:6px 0;padding-left:20px}
 {
 const $=id=>document.getElementById(id);
 const ROLES=[['ignore','—'],['stage','Stage #'],['plug','Plug depth'],['perf','Perf depth'],['top','Perf top'],['bot','Perf bottom'],['shots','Shots']];
-const PER=12,NST=100;
+let PER=12,NST=100;
+function setLayout(per,nst,render){PER=per;NST=nst;if(render!==false)renderStages()}
 let grid=[],roles=[],stages=[],hdr=-1,shotsBy=new Map(),lastUsed=new Set(),sord='deep';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PLUGRE=/\bplug\b|\bbp\b|bridge|frac\s*plug/i;
@@ -425,11 +429,11 @@ $('addStage').onclick=()=>{const n=(stages[stages.length-1]?.n||0)+1;stages.push
 function output(){
   const col=Array(NST*(PER+1)).fill(''),w=[],seen=new Set();
   for(const s of stages){
-    if(s.n<1||s.n>NST){w.push(`Stage ${s.n} is outside 1–100 and was left out.`);continue}
+    if(s.n<1||s.n>NST){w.push(`Stage ${s.n} is outside 1–${NST} and was left out.`);continue}
     if(seen.has(s.n))w.push(`Stage ${s.n} appears twice — only the last one is used.`);seen.add(s.n);
     const b=(s.n-1)*(PER+1);col[b]=s.plug===''?'':s.plug;
     for(let k=0;k<PER;k++)col[b+1+k]=s.perfs[k]??'';
-    if(s.perfs.length>PER)w.push(`Stage ${s.n} has ${s.perfs.length} perfs — only 12 fit; dropped ${s.perfs.slice(PER).join(', ')}.`);
+    if(s.perfs.length>PER)w.push(`Stage ${s.n} has ${s.perfs.length} perfs — only ${PER} fit in this notes version; dropped ${s.perfs.slice(PER).join(', ')}.${PER===12&&s.perfs.length<=20?' Switch Notes version to the 20-gun workbook in step 2.':''}`);
     if(s.plug===''&&s.n!==1)w.push(`Stage ${s.n} has no plug depth.`);
     if(!s.perfs.length&&!(s.n===1&&$('toe').value==='skip')&&!(s.plug!==''&&s===stages[stages.length-1]))w.push(`Stage ${s.n} has no perfs.`);
     const deeper=s.plug!==''?s.perfs.filter(p=>p>=s.plug):[];
@@ -475,11 +479,12 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 3\tPerf\t4955.0\t4955.5
 3\tPerf\t4930.0\t4930.5`;
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
-window.PP={perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
+window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
 <script src="jszip.min.js"></script>
+<script src="prologue-export.js"></script>
 <script src="notes.js"></script>
 </body></html>

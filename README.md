@@ -7,10 +7,16 @@ Drop all the files in together. They're grouped into wells by UWI (from the file
 
 Live at https://borealelinepd.github.io/plug-perf/
 
-## What it fills (template.xlsx = Boreal Notes 7.9.2)
+## Notes versions
+- `notes-7.9.3.xlsx` — Boreal Notes 7.9.3: 12 guns, 100 stages (default)
+- `notes-7.8.1-20-guns.xlsx` — Boreal Notes 7.8.1 for 20 guns: 50 stages, Plug + Perf 1–20 per stage (no consultants list on the Blaster sheet)
+
+Picked per well under Well details; the 20-gun version is chosen automatically when a stage has more than 12 perfs.
+
+## What it fills
 | Source | Goes to |
 |---|---|
-| Plug & perf program (PDF / Excel / CSV / pasted) | Data Entry D6:D1305 (Plug, Perf 1–12 × 100 stages) |
+| Plug & perf program (PDF / Excel / CSV / pasted) | Data Entry column D from D6 (Plug + Perf 1–12 × 100 stages, or Plug + Perf 1–20 × 50 stages) |
 | Shots per perf + guns entered | Data Entry column E (stage 1 only when one gun fits every perf — the sheet carries it down) |
 | Well name / UWI / company / province | Data Entry E2 + E3, J1, E1, J2 |
 | Casing tally | Collars B4:B799 (top of every piece run), Markers M4:M21 (marker/pup joint top + bottom, shallowest = Marker 1) |
@@ -20,6 +26,11 @@ Live at https://borealelinepd.github.io/plug-perf/
 Text files (same as the “copy to Notepad” columns, empty/0 rows removed):
 - `<well> perfs.txt` — Data Entry G:J: `Stage n`, then `open XHASH plug−0.5 plug+0.5`, `open CHASH perf perf+0.5` (tab separated, Windows line endings)
 - `<well> collars.txt` — Collars H:K: `open BHASH top bottom` for markers, then `open FHASH collar−0.1 collar+0.1`
+
+Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from Boreal Notes 8.0 PRO; built by `prologue-export.js`):
+- `<Company>_<Well>_Prologue Perfs.csv` — header `Stage,Plug,Perf 1…`, one row per stage (1–100, or 1–50 for 20 guns), numbers as 0.0
+- `<Company>_<Well>_Prologue Collars.csv` — 796 lines, collars smallest first (Excel General), `0` after the last collar
+- CSV UTF-8: BOM, commas, CRLF. Company = Data Entry E1, Well = E2; \ / : * ? " < > | become "-"
 
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
@@ -38,6 +49,6 @@ Excel recalculates everything when the saved file is opened.
 - Directional survey .csv with MD / Inclination (DS_0522301, 103/04-12-042-04W5)
 
 ## Updating
-- New notes version: replace `template.xlsx` (keep the same sheet and cell layout, or note what moved).
+- New notes version: replace the matching `notes-*.xlsx` file (keep the same sheet and cell layout, or note what moved).
 - Change `CACHE` in `sw.js` (plugperf-v2 → v3…) with every update so phones pick up the new version.
-- Note: the repo is public, so `template.xlsx` can be downloaded by anyone with the link.
+- Note: the repo is public, so the `notes-*.xlsx` files can be downloaded by anyone with the link.

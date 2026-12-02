@@ -8,7 +8,10 @@ const KINDS=[['perf','Plug & perf'],['tally','Casing tally'],['survey','Survey']
 const DEV=[30,45,60,75,90];
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
-const FIELDS=['wUwi','wName','wCo','wProv','fname','pname','cname'];
+const FIELDS=['wUwi','wName','wCo','wProv','wVer','fname','pname','cname','rpname','rcname'];
+const LAY={'12':{per:12,nst:100,file:'notes-7.9.3.xlsx',label:'7.9.3 (12 guns)',cons:true},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:false}};
+const lay=()=>LAY[$('wVer').value]||LAY['12'];
+const useLay=(v,render)=>{const L=LAY[v]||LAY['12'];PP.setLayout(L.per,L.nst,render)};
 
 /* ---------- UWI ---------- */
 const RA=/\b(1\d\d) ?[\/\- ] ?(?:[A-Za-z]{1,4} +)?(\d{1,2})-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])(?: ?[\/\-] ?(\d{1,2})\b)?/i;
@@ -170,6 +173,7 @@ function regroup(){
     const u=w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
     if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
+    if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
   building=false;
   const i=wells.findIndex(w=>w.key===prevKey);
@@ -181,11 +185,12 @@ function activate(i,fresh){
   act=wells.length?Math.min(i,wells.length-1):-1;
   const w=cur();
   building=true;
-  if(!w){tally=survey=null;dirty={};FIELDS.forEach(id=>{if(id!=='wProv')$(id).value=''});PP.setState(PP.blankState())}
+  if(!w){tally=survey=null;dirty={};FIELDS.forEach(id=>{if(id!=='wProv'&&id!=='wVer')$(id).value=''});$('wVer').value='12';useLay('12',false);PP.setState(PP.blankState())}
   else{
     tally=w.tally;survey=w.survey;dirty=w.dirty;
-    FIELDS.forEach(id=>{if(w.vals[id]!=null)$(id).value=w.vals[id];else if(id!=='wProv')$(id).value=''});
-    PP.setState(w.state);
+    FIELDS.forEach(id=>{if(w.vals[id]!=null)$(id).value=w.vals[id];else if(id!=='wProv'&&id!=='wVer')$(id).value=''});
+    if(!w.vals.wVer)$('wVer').value='12';
+    useLay($('wVer').value,false);PP.setState(w.state);
   }
   building=false;
   renderTally();renderDev();renderWarn();renderSum();renderBar();
@@ -263,10 +268,11 @@ $('addGun').onclick=()=>{B.guns.push({shots:'',grams:''});keep();renderLists();$
 function shotPlan(){
   const guns=B.guns.filter(gunStr);if(!guns.length)return {mode:'none',why:'no guns entered'};
   const per=[];
-  for(const s of PP.stages){if(s.n<1||s.n>100)continue;
-    s.perfs.slice(0,12).forEach((d,k)=>{const n=PP.shotsBy.get(d);let g=null;
+  const P=PP.PER;
+  for(const s of PP.stages){if(s.n<1||s.n>PP.NST)continue;
+    s.perfs.slice(0,P).forEach((d,k)=>{const n=PP.shotsBy.get(d);let g=null;
       if(n!=null){const m=guns.filter(x=>+x.shots===n);if(m.length===1)g=gunStr(m[0])}else if(guns.length===1)g=gunStr(guns[0]);
-      per.push({row:6+(s.n-1)*13+1+k,g})})}
+      per.push({row:6+(s.n-1)*(P+1)+1+k,g})})}
   if(!per.length)return {mode:'none',why:'no perfs'};
   const set=new Set(per.map(p=>p.g));
   if(set.size===1&&!set.has(null))return {mode:'all',gun:per[0].g,n:per.length};
@@ -282,6 +288,7 @@ function renderSum(){
   if(building)return;
   const st=PP.stages,sp=shotPlan(),items=[];
   const perfs=st.reduce((a,s)=>a+Math.min(s.perfs.length,12),0),plugs=st.filter(s=>s.plug!=='').length;
+  {const L=lay();items.push(`Notes version: <b>${L.label}</b>${!L.cons&&B.cons.some(x=>x.trim())?' <span class="small">(this version has no consultants list — names not added)</span>':''}`)}
   items.push(st.length?`Plug &amp; perf: <b>${st.length}</b> stages, <b>${plugs}</b> plugs, <b>${perfs}</b> perfs`:'Plug &amp; perf: <span class="small">none — Data Entry depths left blank</span>');
   items.push(sp.mode==='all'?`Shots: <b>${esc(sp.gun)}</b> on every perf`:sp.mode==='each'?`Shots: filled on <b>${sp.filled}</b> of ${sp.total} perfs${sp.filled<sp.total?` <span class="small">(${sp.why})</span>`:''}`:`Shots: <span class="small">left blank (${sp.why})</span>`);
   items.push(tally?`Collars: <b>${Math.min(tally.collars.length,796)}</b> collars, <b>${Math.min(tally.markers.length,9)}</b> markers`:'Collars: <span class="small">none</span>');
@@ -293,6 +300,8 @@ function renderSum(){
   if(!dirty.fname)$('fname').value=base+' Boreal Notes.xlsx';
   if(!dirty.pname)$('pname').value=base+' perfs.txt';
   if(!dirty.cname)$('cname').value=base+' collars.txt';
+  if(!dirty.rpname)$('rpname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Perfs');
+  if(!dirty.rcname)$('rcname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Collars');
   {const w=cur();if(w)FIELDS.forEach(id=>w.vals[id]=$(id).value)}
   renderPreview();
   const w=cur(),c=conflict(w);
@@ -303,13 +312,15 @@ PP.onChange=renderSum;
 FIELDS.forEach(id=>$(id).addEventListener('input',()=>{dirty[id]=1;const w=cur();if(w)w.vals[id]=$(id).value;if(!/name$/.test(id)||id==='wName'){renderSum();renderBar()}else renderPreview()}));
 $('confirmBox').addEventListener('change',e=>{if(e.target.id==='confirmWell'&&cur())cur().confirm=e.target.checked});
 $('wProv').addEventListener('change',()=>{dirty.wProv=1;if(cur())cur().vals.wProv=$('wProv').value});
+$('wVer').addEventListener('change',()=>{dirty.wVer=1;if(cur())cur().vals.wVer=$('wVer').value;useLay($('wVer').value);renderSum()});
 
 /* ---------- Notepad text files ---------- */
 const f2=x=>String(Math.round(x*100)/100);
 function perfLines(){
   const col=$('out').value.split('\n').map(num),out=[];
-  for(let n=1;n<=100;n++){
-    const b=(n-1)*13,plug=col[b],perfs=col.slice(b+1,b+13);
+  const P=PP.PER;
+  for(let n=1;n<=PP.NST;n++){
+    const b=(n-1)*(P+1),plug=col[b],perfs=col.slice(b+1,b+1+P);
     const rows=[];
     if(plug!=null&&plug!==0)rows.push(['open','XHASH',f2(plug-0.5),f2(plug+0.5)]);
     perfs.forEach(d=>{if(d!=null&&d!==0)rows.push(['open','CHASH',f2(d),f2(d+0.5)])});
@@ -321,6 +332,11 @@ function collarLines(){
   if(!tally)return [];
   return [...tally.markers.slice(0,9).filter(m=>m.top).map(m=>['open','BHASH',f2(m.top),f2(m.bot)]),
           ...tally.collars.slice(0,796).filter(c=>c!==0).map(c=>['open','FHASH',f2(c-0.1),f2(c+0.1)])];
+}
+function prologueFiles(){
+  const col=$('out').value.split('\n').map(num),P=PP.PER,stages=[];
+  for(let n=0;n<PP.NST;n++){const b=n*(P+1);stages.push({plug:col[b],perfs:col.slice(b+1,b+1+P)})}
+  return {perfs:PrologueExport.perfsCSV(stages,P===20?'guns20':'guns12'),collars:tally?PrologueExport.collarsCSV(tally.collars.slice(0,796)):null};
 }
 const toTxt=rows=>rows.map(r=>r.join('\t')).join('\r\n')+(rows.length?'\r\n':'');
 function renderPreview(){
@@ -353,7 +369,7 @@ function setCells(doc,cells){
 const parseX=s=>new DOMParser().parseFromString(s,'application/xml');
 const serX=d=>{const s=new XMLSerializer().serializeToString(d);return s.startsWith('<?xml')?s:'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+s};
 async function buildWorkbook(){
-  const res=await fetch('template.xlsx');if(!res.ok)throw new Error('the blank notes template could not be loaded');
+  const L=lay(),res=await fetch(L.file);if(!res.ok)throw new Error('the blank notes template could not be loaded');
   const zip=await JSZip.loadAsync(await res.arrayBuffer());
   const wbDoc=parseX(await zip.file('xl/workbook.xml').async('string')),rel=parseX(await zip.file('xl/_rels/workbook.xml.rels').async('string'));
   const tgt={};for(const r of rel.documentElement.children)tgt[r.getAttribute('Id')]=r.getAttribute('Target');
@@ -368,7 +384,7 @@ async function buildWorkbook(){
   if(txt('wUwi'))de.set('J1',txt('wUwi'));
   de.set('J2',$('wProv').value);
   const sp=shotPlan();
-  if(sp.mode==='all')for(let r=7;r<=18;r++)de.set('E'+r,sp.gun);
+  if(sp.mode==='all')for(let r=7;r<=6+L.per;r++)de.set('E'+r,sp.gun);
   else if(sp.mode==='each')sp.per.forEach(p=>de.set('E'+p.row,p.g||''));
   // Collars
   if(tally){
@@ -378,7 +394,7 @@ async function buildWorkbook(){
   if(survey)survey.dev.forEach((d,i)=>{if(d.md!=null)co.set('O'+(5+i),d.md)});
   // Blaster
   const put=(k,col,first,max)=>B[k].map(x=>x.trim()).filter(Boolean).slice(0,max).forEach((v,i)=>bl.set(col+(first+i),v));
-  put('bic','A',5,10);put('crew','B',5,10);put('cons','F',2,13);
+  put('bic','A',5,10);put('crew','B',5,10);if(L.cons)put('cons','F',2,13);
   bl.set('C5',B.soft);
   B.guns.filter(gunStr).slice(0,9).forEach((g,i)=>{bl.set('A'+(29+i),gunStr(g));bl.set('B'+(29+i),gunEQ(g))});
   for(const [name,cells] of Object.entries(edits)){
@@ -412,6 +428,9 @@ function jobsFor(){
   if($('cbX').checked)jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});
   if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
+  const pr=($('cbRP').checked||$('cbRC').checked)?prologueFiles():null;
+  if($('cbRP').checked&&PP.stages.length)jobs.push({name:clean($('rpname').value,'.csv','Prologue Perfs'),type:'text/csv',make:async()=>new Blob([pr.perfs],{type:'text/csv;charset=utf-8'})});
+  if($('cbRC').checked&&pr.collars)jobs.push({name:clean($('rcname').value,'.csv','Prologue Collars'),type:'text/csv',make:async()=>new Blob([pr.collars],{type:'text/csv;charset=utf-8'})});
   return jobs;
 }
 async function pickDir(){try{return await showDirectoryPicker({id:'well-notes',mode:'readwrite',startIn:'desktop'})}catch(e){if(e.name==='AbortError')return null;throw e}}
@@ -427,7 +446,7 @@ $('save').onclick=async()=>{
     if(window.showDirectoryPicker&&jobs.length>1){const dir=await pickDir();if(!dir){m.textContent='';return}const done=await writeTo(dir,jobs);m.innerHTML=`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`}
     else if(window.showSaveFilePicker&&jobs.length===1){
       const j=jobs[0],ext=j.name.slice(j.name.lastIndexOf('.'));
-      try{const h=await showSaveFilePicker({id:'well-notes',suggestedName:j.name,startIn:'desktop',types:[{description:ext==='.txt'?'Text file':'Excel workbook',accept:{[j.type]:[ext]}}]});const w=await h.createWritable();await w.write(await j.make());await w.close();m.innerHTML=`<span class="okc">Saved ${esc(h.name)}</span>`}
+      try{const h=await showSaveFilePicker({id:'well-notes',suggestedName:j.name,startIn:'desktop',types:[{description:ext==='.txt'?'Text file':ext==='.csv'?'CSV file':'Excel workbook',accept:{[j.type]:[ext]}}]});const w=await h.createWritable();await w.write(await j.make());await w.close();m.innerHTML=`<span class="okc">Saved ${esc(h.name)}</span>`}
       catch(e){if(e.name==='AbortError'){m.textContent='';return}throw e}
     }else{const done=await downloadAll(jobs);m.innerHTML=`<span class="okc">Saved to Downloads: ${done.map(esc).join(', ')}</span>`}
   }catch(e){m.innerHTML=`<span class="warn">Couldn’t save: ${esc(e.message)}</span>`}
@@ -470,7 +489,9 @@ function takePaste(){
   // the pasted table goes into the open well (or a new one)
   let w=cur();
   if(!w){w=mkWell('manual-'+(++pid),null,new Map());wells.push(w);act=wells.length-1}
-  w.pasted=true;w.state=PP.getState();renderBar();renderSum();renderAll();
+  w.pasted=true;
+  if(!w.dirty.wVer){const st=PP.stages,mx=Math.max(0,...st.map(x=>x.perfs.length)),hi=Math.max(0,...st.map(x=>x.n)),v=mx>12&&hi<=50?'20':'12';w.vals.wVer=v;$('wVer').value=v;useLay(v)}
+  w.state=PP.getState();renderBar();renderSum();renderAll();
 }
 $('usePaste').addEventListener('click',()=>setTimeout(takePaste));
 $('sample').addEventListener('click',()=>setTimeout(takePaste));
