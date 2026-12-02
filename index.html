@@ -80,6 +80,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 21 · 2 Dec 2026</p>
 <p class="tip"><b>Before you start:</b> make a new folder for this job (e.g. on the Desktop, named for the pad or well). When you save, pick that folder and all the notes and text files go into it together.</p>
 </header>
 <main class="band" style="padding-top:0">
@@ -520,10 +521,18 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+const PAGE_VER='21';
+// every file carries the same version number; if they differ, part of the app is still the old copy
+addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
+if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
+  // a newer version installed while the page was open: say so (no automatic reload — it would drop loaded files)
+  const had=!!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange',()=>{const el=document.getElementById('appVer');if(had&&el&&!/new version/.test(el.textContent))el.innerHTML+=' — <b class="okc">a new version is ready; reload the page when you’re done saving</b>'});
+}
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js"></script>
-<script src="notes.js"></script>
+<script src="prologue-export.js?v=21"></script>
+<script src="notes.js?v=21"></script>
 </body></html>
