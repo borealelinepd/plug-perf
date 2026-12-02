@@ -58,10 +58,11 @@
     return BOM + lines.join(EOL) + EOL;
   }
 
-  function collarsCSV(collars) {
+  function collarsCSV(collars, rows) {
     const c = (collars || []).filter(isNum).sort((a, b) => a - b);
     const lines = [];
-    for (let i = 0; i < COLLAR_ROWS; i++) lines.push(i < c.length ? general(c[i]) : "0");
+    const n = rows || COLLAR_ROWS;               // 1000 for notes 7.9.4 (Collars!B4:B1003)
+    for (let i = 0; i < n; i++) lines.push(i < c.length ? general(c[i]) : "0");
     return BOM + lines.join(EOL) + EOL;
   }
 

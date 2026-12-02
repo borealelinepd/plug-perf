@@ -8,8 +8,7 @@ Drop all the files in together. They're grouped into wells by UWI (from the file
 Live at https://borealelinepd.github.io/plug-perf/
 
 ## Notes versions
-- `notes-7.9.3.xlsx` — Boreal Notes 7.9.3: 12 guns, 100 stages (default)
-- `notes-7.9.3-stages-101-200.xlsx` — same workbook with every tab, label and link renumbered for stages 101–200 (Stage 101…200, 101I102…199I200, Plug 101… in Data Entry). The app saves it as `<well> Boreal Notes stages 101-200.xlsx` automatically when a well has more than 100 stages; stages 101+ start at D6, and well info, collars, deviation and Blaster are filled the same as the first workbook. A matching `… Prologue Perfs stages 101-200.csv` is saved too (stage numbers 101+)
+- `notes-7.9.4.xlsx` — Boreal Notes 7.9.4 (default, 12 guns): 7.9.3 extended to **120 stages** (Stage 1–120 tabs, offset pages 1I2…119I120, Data Entry blocks to row 1565, Notepad lines to row 1685, Blaster totals over Stage 1:Stage 120), **1000 collars** (Collars!B4:B1003, Notepad collar lines H19:K1018) and **15 markers** (Collars!M4:M33, Notepad marker lines H4:K18, Deviation sheet C3:C17). Offset pages have 10 marker slots: with more than 10 markers above the plug they show the 10 deepest of them. Built from 7.9.3 by script — every new tab is a renumbered copy of the tab two stages before.
 - `notes-7.8.1-20-guns.xlsx` — Boreal Notes 7.8.1 for 20 guns: 50 stages, Plug + Perf 1–20 per stage. Consultants list (Blaster F1:F14) and the “Run witnessed by” dropdown (stage sheets E45:I45) added to match 7.9.3; comment box is B47:L50
 
 Picked per well under Well details; the 20-gun version is chosen automatically when a stage has more than 12 perfs.
@@ -20,7 +19,7 @@ Picked per well under Well details; the 20-gun version is chosen automatically w
 | Plug & perf program (PDF / Excel / CSV / pasted) | Data Entry column D from D6 (Plug + Perf 1–12 × 100 stages, or Plug + Perf 1–20 × 50 stages) |
 | Shots per perf + guns entered | Data Entry column E (stage 1 only when one gun fits every perf — the sheet carries it down) |
 | Well name / UWI / company / province | Data Entry E2 + E3, J1, E1, J2 |
-| Casing tally | Collars B4:B799 (top of every piece run), Markers M4:M21 (marker/pup joint top + bottom, shallowest = Marker 1) |
+| Casing tally | Collars B4:B1003 (top of every piece run; B4:B799 in the 20-gun 7.8.1), Markers M4:M33 for 15 markers (M4:M21, 9 markers in 7.8.1) — top + bottom, shallowest = Marker 1 |
 | Directional survey | Collars O5:O9 — closest survey station to 30/45/60/75/90°, whole metres |
 | Blaster section | Blaster A5:A14 (blaster in charge), B5:B14 (crew), F2:F14 (consultants), C5 (shooting software), A29:B37 (guns + EQ kg) |
 
@@ -30,7 +29,7 @@ Text files (same as the “copy to Notepad” columns, empty/0 rows removed):
 
 Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from Boreal Notes 8.0 PRO; built by `prologue-export.js`):
 - `<Company>_<Well>_Prologue Perfs.csv` — header `Stage,Plug,Perf 1…`, one row per stage (1–100, or 1–50 for 20 guns), numbers as 0.0
-- `<Company>_<Well>_Prologue Collars.csv` — 796 lines, collars smallest first (Excel General), `0` after the last collar
+- `<Company>_<Well>_Prologue Collars.csv` — 1000 lines for 7.9.4 (796 for 7.8.1), collars smallest first (Excel General), `0` after the last collar
 - CSV UTF-8: BOM, commas, CRLF. Company = Data Entry E1, Well = E2; \ / : * ? " < > | become "-"
 
 Files are matched by UWI; different UWIs must be confirmed before saving.
