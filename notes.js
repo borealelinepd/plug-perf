@@ -1,15 +1,19 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='23';
+window.NOTES_VER='24';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const num=v=>{if(typeof v==='number')return isFinite(v)?v:null;const t=String(v??'').replace(/,/g,'').trim();return /^-?\d+(\.\d+)?$/.test(t)?+t:null};
 const KINDS=[['perf','Plug & perf'],['tally','Casing tally'],['survey','Survey'],['none','Don’t use']];
 const DEV=[30,45,60,75,90];
+/* well colours: the "Well Color" list on the notes' Data Entry sheet (B2) and the fills its rules use */
+const COLOURS=[['Red','#FF0000','#000'],['Green','#009900','#fff'],['Blue','#0000FF','#fff'],['Yellow','#FFFF00','#000'],['Cyan','#00FFFF','#000'],['Magenta','#FF00FF','#000'],['Orange','#FFA500','#000'],['Purple','#800080','#fff'],['Lime','#00FF00','#000'],['Pink','#FFC0CB','#000'],['Brown','#A52A2A','#fff'],['Gray','#595959','#fff'],['Gold','#FFD700','#000'],['Teal','#008080','#fff'],['Navy','#000080','#fff']];
+const COL_ORDER=['Orange','Blue','Green','Magenta','Teal','Red','Purple','Gold','Navy','Cyan','Brown','Lime','Pink','Gray','Yellow'];   // defaults for well 1, 2, 3…
+const colourOf=n=>{const c=COLOURS.find(x=>x[0]===n)||COLOURS[6];return {name:c[0],bg:c[1],fg:c[2]}};
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
-const FIELDS=['wUwi','wName','wCo','wProv','wVer','fname','pname','cname','rpname','rcname'];
+const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rpname','rcname'];
 const LAY={'12':{per:12,nst:120,file:'notes-7.9.4.xlsx',label:'7.9.4 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true,coll:796,mk:9}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const CL=()=>lay().coll,MK=()=>lay().mk;   // collars / markers the notes version holds
@@ -153,19 +157,58 @@ function parseTally(g){
     if(xi>=0&&len!=null&&/^(y|yes|x|out)$/i.test(String(r[xi]).trim())){out++;continue}
     if(top==null||top<-30||top>12000)continue;
     if(ji>=0&&num(r[ji])>1)summary=true;   // grouped joints ("244 Casing Joints") = casing summary, not a tally
-    items.push({top:+top.toFixed(2),len:len||0,desc:(di>=0?String(r[di]):'')+(ci>=0&&/^(FJ|PUP|MJ)$/i.test(String(r[ci]).trim())?' marker':'')});
+    const code=ci>=0?String(r[ci]??'').trim():'',desc=di>=0?String(r[di]??'').trim():'';
+    items.push({top:+top.toFixed(2),len:len||0,code,raw:desc,desc:desc+(/^(FJ|PUP|MJ)$/i.test(code)?' marker':'')});
   }
   if(!items.length)return null;
   if(items.length>=60)summary=false;   // a real tally has many rows; "Joint" here is the joint number
   const collars=summary?[]:[...new Set(items.map(i=>i.top))].sort((a,b)=>a-b);
-  const named=items.filter(i=>/marker|flag\s*joint/i.test(i.desc)&&!/toe|hanger/i.test(i.desc));
-  const markers=(named.length?named:items.filter(i=>/pup/i.test(i.desc)&&!/toe|hanger/i.test(i.desc))).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:+(i.top+i.len).toFixed(2)}));
-  return {collars,markers,out,summary};
+  items.forEach(i=>{i.kind=toolKind(i)});
+  const bot=i=>+(i.top+i.len).toFixed(2);
+  const tools=items.filter(i=>i.kind&&i.kind!=='xo').map(i=>({top:i.top,bot:bot(i),kind:i.kind,label:TOOLS[i.kind],desc:i.raw}));
+  const xos=items.filter(i=>i.kind==='xo').map(i=>({top:i.top,bot:bot(i),desc:i.raw||'Crossover',src:'tally'}));
+  const named=items.filter(i=>/marker|flag\s*joint/i.test(i.desc)&&!i.kind);
+  // no flag joints: pup joints = casing pieces under 8 m that were run, not tools/crossovers,
+  // not shallower than 200 m (hanger pups) and not below the top toe port / shoe track
+  const stops=tools.filter(t=>/toe|fc|shoe|land/.test(t.kind)).map(t=>t.top);
+  const floor=stops.length?Math.min(...stops):Infinity;
+  let pups=[],pupNote='';
+  if(!named.length&&!summary){
+    pups=items.filter(i=>i.len>0&&i.len<8&&!i.kind&&i.top>=200&&i.top<floor);
+    if(pups.length)pupNote=`No flag joints in the tally, so the ${pups.length} pup joint${pups.length===1?'':'s'} under 8 m (deeper than 200 m, above the ${floor<Infinity?'top toe port / shoe track':'shoe'}) ${pups.length===1?'is':'are'} used as markers.`;
+  }
+  const markers=(named.length?named:pups).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:bot(i)}));
+  return {collars,markers,out,summary,tools,xos,pupNote,td:Math.max(...items.map(bot))};
+}
+/* "4.5'' X/O MD 2487.6" style notes in a perf program */
+function progXOs(sheets){
+  const out=[];
+  for(const x of sheets||[])for(const r of x.grid){
+    const i=r.findIndex(c=>/\bx\s*\/\s*o\b|cross\s*-?\s*over/i.test(String(c)));if(i<0)continue;
+    const ns=[String(r[i]),...r.slice(i+1,i+4).map(String)].flatMap(c=>(c.replace(/,/g,'').match(/\d{3,4}(\.\d+)?/g)||[]).map(Number)).filter(v=>v>=200&&v<=9999);
+    if(ns.length&&!out.some(o=>Math.abs(o.top-ns[0])<0.5))out.push({top:ns[0],bot:ns[0],desc:String(r[i]).replace(/\s+/g,' ').trim().slice(0,60),src:'program'});
+  }
+  return out;
+}
+/* tools and crossovers in a tally (left out of pup markers; drawn on the reference sheet) */
+const TOOLS={toe:'Toe port',fc:'Float collar',land:'Landing collar',shoe:'Shoe',sub:'Sub',hanger:'Hanger',pkr:'Packer',xo:'X/O'};
+function toolKind(i){
+  const d=(i.raw||'').toLowerCase(),c=(i.code||'').toUpperCase();
+  if(/^(XO|X\/O)$/.test(c)||/\bx\s*\/?\s*o\b|cross\s*-?\s*over/.test(d))return 'xo';
+  if(/^(TP|TS|TOE)$/.test(c)||/toe\s*(port|sleeve|init)|initiator|\btip\b/.test(d))return 'toe';
+  if(/^FC$/.test(c)||/float\s*collar/.test(d))return 'fc';
+  if(/^LC$/.test(c)||/landing\s*collar/.test(d))return 'land';
+  if(/^(FS|GS|SH)$/.test(c)||/\bshoe\b/.test(d))return 'shoe';
+  if(/hanger|liner\s*top/.test(d))return 'hanger';
+  if(/packer/.test(d))return 'pkr';
+  if(/\bsub\b|burst\s*dis[ck]|air\s*lock|buoyan|rupture\s*dis[ck]|wet\s*shoe|centrali[sz]er\s*sub/.test(d))return 'sub';
+  return null;
 }
 function parseSurvey(g){
   const h=headerAt(g,SURV);if(!h)return null;
   const [mi,ii]=h.idx,st=[];
-  for(const r of g.slice(h.row+1)){const md=num(r[mi]),inc=num(r[ii]);if(md!=null&&inc!=null)st.push({md,inc})}
+  const ai=h.r.findIndex((c,k)=>k!==mi&&k!==ii&&/^(az(i|im|imuth|m)?|azimuth|direction|dir)\b(?!.*(tie|vs|vertical))/.test(c));   // azimuth (for 3D, doglegs, TVD)
+  for(const r of g.slice(h.row+1)){const md=num(r[mi]),inc=num(r[ii]);if(md!=null&&inc!=null){const az=ai>=0?num(r[ai]):null;st.push({md,inc,az:az!=null&&az>=0&&az<=360?az:null})}}
   if(st.length<3)return null;
   st.sort((a,b)=>a.md-b.md);
   let company='',note='';
@@ -180,7 +223,7 @@ function parseSurvey(g){
   });
   // longitude (to tell BC from Alberta in W6): "121° 36' 46.472 W" or "Long, -119.889"
   let lon=null;{const t=g.slice(0,h.row+4).map(r=>r.join(' ')).join(' ');const m=t.match(/\b(1[01]\d|12\d)\D{1,3}(\d{1,2})'\s*[\d.]+\s*"?\s*W\b/)||null,d=t.match(/long[^,\d-]*,?\s*(-1[01]\d\.\d+|-12\d\.\d+)/i);lon=m?-(+m[1]+m[2]/60):d?+d[1]:null}
-  return {dev,company,n:st.length,note,lon};
+  return {dev,company,n:st.length,note,lon,st,hasAz:st.some(x=>x.az!=null)};
 }
 
 /* ---------- wells ---------- */
@@ -230,6 +273,7 @@ function regroup(){
       if(p.kind==='tally'&&!w.tally)for(const x of p.sheets){w.tally=parseTally(x.grid);if(w.tally){w.tally.file=p.file;break}}
       if(p.kind==='survey'&&!w.survey)for(const x of p.sheets){w.survey=parseSurvey(x.grid);if(w.survey){w.survey.file=p.file;break}}
     }
+    w.progXO=pf?progXOs(pf.sheets):[];
     const pu=(w.parts.find(p=>p.kind==='perf'&&p.uwi)||{}).uwi;
     let u=(pu&&pu.pre?pu:null)||w.parts.map(p=>p.uwi).find(x=>x&&x.pre)||pu||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
     if(padLoc(u)&&w.label)u=null;
@@ -240,6 +284,7 @@ function regroup(){
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
+  {const used=new Set(wells.map(w=>w.vals.wCol).filter(Boolean));for(const w of wells)if(!w.vals.wCol){const c=COL_ORDER.find(x=>!used.has(x))||'Orange';w.vals.wCol=c;used.add(c)}}
   building=false;
   const i=wells.findIndex(w=>w.key===prevKey);
   activate(i>=0?i:0,true);
@@ -250,16 +295,18 @@ function activate(i,fresh){
   act=wells.length?Math.min(i,wells.length-1):-1;
   const w=cur();
   building=true;
-  if(!w){tally=survey=null;dirty={};FIELDS.forEach(id=>{if(id!=='wProv'&&id!=='wVer')$(id).value=''});$('wVer').value='12';useLay('12',false);PP.setState(PP.blankState())}
+  if(!w){tally=survey=null;dirty={};FIELDS.forEach(id=>{if(id!=='wProv'&&id!=='wVer'&&id!=='wCol')$(id).value=''});$('wVer').value='12';$('wCol').value='Orange';useLay('12',false);PP.setState(PP.blankState())}
   else{
     tally=w.tally;survey=w.survey;dirty=w.dirty;
-    FIELDS.forEach(id=>{if(w.vals[id]!=null)$(id).value=w.vals[id];else if(id!=='wProv'&&id!=='wVer')$(id).value=''});
+    FIELDS.forEach(id=>{if(w.vals[id]!=null)$(id).value=w.vals[id];else if(id!=='wProv'&&id!=='wVer'&&id!=='wCol')$(id).value=''});
+    if(!w.vals.wCol)$('wCol').value='Orange';
     if(!w.vals.wVer)$('wVer').value='12';
     useLay($('wVer').value,false);PP.setState(w.state);
   }
   building=false;
-  renderTally();renderDev();renderWarn();renderSum();renderBar();
+  renderTally();renderDev();renderWarn();renderSum();renderBar();swatch();
 }
+function swatch(){const c=colourOf($('wCol').value),e=$('wColSw');if(e){e.style.background=c.bg}}
 function conflict(w){
   let us=(w?w.parts:[]).filter(p=>p.uwi);
   if(us.some(p=>p.uwi.pre))us=us.filter(p=>p.uwi.pre);   // a bare legal location (no 100/102) is often the surface location, not the well's UWI
@@ -281,7 +328,7 @@ const wLabel=w=>(w.vals.wName||(w.uwi?w.uwi.short:'Well'));
 function renderBar(){
   const bar=$('wellBar');bar.hidden=wells.length<2;
   bar.innerHTML=`<b>Wells:</b>`+wells.map((w,i)=>{const st=w.state.stages.length,t=w.tally,sv=w.survey;
-    return `<button class="wtab${i===act?' on':''}" data-w="${i}">${esc(wLabel(w))}<small>${st?st+' stg':'no perfs'} · ${t?'tally':'no tally'} · ${sv?'survey':'no survey'}</small></button>`}).join('');
+    return `<button class="wtab${i===act?' on':''}" data-w="${i}"><span class="dot" style="background:${colourOf(w.vals.wCol).bg}"></span>${esc(wLabel(w))}<small>${st?st+' stg':'no perfs'} · ${t?'tally':'no tally'} · ${sv?'survey':'no survey'}</small></button>`}).join('');
 }
 $('wellBar').addEventListener('click',e=>{const b=e.target.closest('[data-w]');if(b){activate(+b.dataset.w);$('wellBar').scrollIntoView({block:'start'})}});
 function renderFiles(){
@@ -302,11 +349,37 @@ function renderTally(){
   if(c.length>CL())w.push(`${c.length} collars — the Collars sheet holds ${CL()}, so the deepest ${c.length-CL()} are left out.`);
   if(tally.markers.length>MK())w.push(`${tally.markers.length} marker joints — only the ${MK()} shallowest fit in the Markers table.`);
   $('tallyOut').innerHTML=`<div class="stats"><div class="stat"><b>${c.length}</b><span>collars</span></div><div class="stat"><b>${tally.markers.length}</b><span>markers</span></div>${tally.out?`<div class="stat"><b>${tally.out}</b><span>joints not run (skipped)</span></div>`:''}</div>
-<p class="small">From ${esc(tally.file)} · ${c[0]} to ${c[c.length-1]} m · every piece run counts as a collar.</p>${w.length?`<ul class="w warn">${w.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
+<p class="small">From ${esc(tally.file)} · ${c[0]} to ${c[c.length-1]} m · every piece run counts as a collar.</p>${tally.pupNote?`<p class="small">${esc(tally.pupNote)}</p>`:''}${xoLine()}${w.length?`<ul class="w warn">${w.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
 ${tally.markers.length?`<table style="max-width:420px"><thead><tr><th>Marker</th><th style="text-align:right">Top</th><th style="text-align:right">Bottom</th></tr></thead><tbody>${tally.markers.slice(0,MK()).map((m,i)=>`<tr><td>Marker ${i+1}</td><td class="num">${m.top}</td><td class="num">${m.bot}</td></tr>`).join('')}</tbody></table>`:'<p class="small">No marker joints in the tally.</p>'}`;
 }
+function xoLine(){
+  const x=allXOs(),t=tally?tally.tools:[];
+  const tl=Object.values(t.reduce((a,v)=>{(a[v.kind]=a[v.kind]||[]).push(v);return a},{})).map(v=>v.length>1?`${v.length} × ${v[0].label.toLowerCase()} (top ${v[0].top})`:`${v[0].label.toLowerCase()} ${v[0].top}`);
+  return `<p class="small">Crossover${x.length===1?'':'s'}: ${x.length?x.map(v=>`<b>${v.top}</b>${v.src==='program'?' (program)':''}`).join(', '):'none found'}${tl.length?' · Tools: '+esc(tl.join(', ')):''}</p>`;
+}
+function allXOs(){
+  const w=cur(),xs=[...(tally&&tally.xos||[])];
+  for(const p of (w&&w.progXO)||[])if(!xs.some(x=>Math.abs(x.top-p.top)<5))xs.push(p);   // same crossover named in the program
+  return xs.sort((a,b)=>a.top-b.top);
+}
+/* ---------- reference sheet ---------- */
+function refData(){
+  const w=cur();if(!survey||!window.WellGeo)return null;
+  const geo=WellGeo.build(survey);if(!geo)return null;
+  const plugs=PP.stages.map(s=>({n:s.n,md:num(s.plug)})).filter(s=>s.md!=null);
+  const perfPart=w&&w.parts.find(p=>p.id===w.perfPart);
+  return {geo,name:$('wName').value.trim()||'Well',uwi:$('wUwi').value.trim(),company:$('wCo').value.trim(),province:$('wProv').value,
+    colour:colourOf($('wCol').value),dev:survey.dev,markers:tally?tally.markers.slice(0,15):[],pups:!!(tally&&tally.pupNote),
+    xos:allXOs(),tools:tally?tally.tools:[],tally,plugs,
+    files:{survey:survey.file,tally:tally&&tally.file,perf:perfPart&&perfPart.file},version:window.NOTES_VER,date:new Date().toISOString().slice(0,10)};
+}
+function renderRef(){
+  const b=$('refBtn');if(!b)return;
+  b.disabled=!survey;$('refMsg').textContent=survey?'':'Needs a directional survey.';
+}
 function renderDev(){
-  if(!survey){$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
+  if(!survey){renderRef();$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
+  renderRef();
   $('devOut').innerHTML=`<p class="small">Closest survey station to each angle, from ${esc(survey.file)} (${survey.n} stations).</p>${survey.note?`<p class="warn small">${esc(survey.note)}</p>`:''}<table style="max-width:420px"><thead><tr><th>Incl.</th><th style="text-align:right">Depth (m)</th><th style="text-align:right">Station incl.</th></tr></thead><tbody>${survey.dev.map(d=>`<tr><td>${d.t}°</td><td class="num">${d.md??'—'}</td><td class="num">${d.md==null?'<span class="small">never reached</span>':d.inc+'°'+(d.near?' <span class="small">(max)</span>':'')}</td></tr>`).join('')}</tbody></table>`;
 }
 
@@ -458,6 +531,7 @@ async function buildWorkbook(){
   if(txt('wName')){de.set('E2',txt('wName'));de.set('E3',txt('wName'))}
   if(txt('wUwi'))de.set('J1',txt('wUwi'));
   de.set('J2',$('wProv').value);
+  de.set('B2',colourOf($('wCol').value).name);   // Well Color: the notes' rules colour every sheet from this
   const sp=shotPlan();
   if(sp.mode==='all')for(let r=7;r<=6+L.per;r++)de.set('E'+r,sp.gun);
   else if(sp.mode==='each')sp.per.forEach(p=>{const r=p.row-off;if(r>=6&&r<6+blk)de.set('E'+r,p.g||'')});
@@ -552,6 +626,13 @@ $('allWells').addEventListener('click',async e=>{
   }catch(err){activate(back);$('allMsg').innerHTML=`<span class="warn">Couldn’t save: ${esc(err.message)}</span>`}
 });
 
+$('refBtn').onclick=()=>{
+  const d=refData(),m=$('refMsg');
+  if(!d){m.innerHTML='<span class="warn">Couldn’t draw the well — the survey needs at least 3 stations.</span>';return}
+  try{if(!RefSheet.open(d))m.innerHTML='<span class="warn">The browser blocked the new tab — allow pop-ups for this site and try again.</span>';else m.textContent=''}
+  catch(e){m.innerHTML=`<span class="warn">Couldn’t build the sheet: ${esc(e.message)}</span>`}
+};
+$('wCol').addEventListener('change',()=>{dirty.wCol=1;if(cur())cur().vals.wCol=$('wCol').value;swatch();renderBar()});
 /* ---------- file input ---------- */
 const drop=$('drop');
 drop.onclick=()=>$('file').click();
@@ -570,6 +651,6 @@ function takePaste(){
 }
 $('usePaste').addEventListener('click',()=>setTimeout(takePaste));
 $('sample').addEventListener('click',()=>setTimeout(takePaste));
-window.NB={addFiles,buildWorkbook,activate,get wells(){return wells}};
+window.NB={addFiles,buildWorkbook,activate,refData,get wells(){return wells}};
 renderLists();renderSum();
 }

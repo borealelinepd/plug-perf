@@ -35,9 +35,22 @@ Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from B
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
 
+## Well reference sheet (app v24)
+**Reference sheet** (step 6) opens a one-page, letter-landscape sheet in a new tab and brings up the browser's Print screen (print it, or pick “Save as PDF”). Needs a survey; uses the tally and program when loaded.
+- Well drawn round the left and bottom edges: vertical leg, build drawn by inclination (stretched so the curve is readable), lateral. Not to scale.
+- On the well: MD ticks, inclination labels through the build, KOP and landing, plug ticks with stage numbers, crossovers and tools (toe ports, float/landing collar, shoe, subs, hanger deeper than 30 m) called out, doglegs ≥ 5.0°/30 m in red with the worst one labelled; a TVD strip above the lateral.
+- Centre: deviation depths in large print, markers, crossovers, worst 6 doglegs, other key depths.
+- Code: `geometry.js` (minimum curvature, dogleg severity per 30 m with stations under 5 m apart merged, KOP / landing) and `refsheet.js` (the SVG page).
+- Survey azimuth is read when the survey has an Azimuth / Azi / Direction column (used for doglegs and TVD).
+- Crossovers: tally rows with an X/O code or “crossover” / “X/O” in the description; a program note like “4.5'' X/O MD 2487.6” is added when no tally crossover is within 5 m.
+
+## Well colour
+Each well has a **Well colour** (Well details) from the notes' own “Well Color” list (Data Entry B2: Red, Green, Blue, Yellow, Cyan, Magenta, Orange, Purple, Lime, Pink, Brown, Gray, Gold, Teal, Navy). It's written to Data Entry B2, so the workbook's own rules colour every sheet, and it colours the reference sheet title and the well's tab. Wells get different colours by default (Orange, Blue, Green, Magenta, Teal…).
+
 ## Defaults
 - Perf 1 = deepest perf; top depth used when a perf has top & bottom
 - Toe ports left out of perfs and markers; a plug-only last stage (D83) is kept
+- Markers when the tally has no flag joints: pup joints = pieces under 8 m that were run, deeper than 200 m and above the top toe port / float collar / shoe; tools and crossovers never count
 - Joints marked as not run in the tally are skipped
 - Blaster info is remembered on each device
 

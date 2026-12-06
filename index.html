@@ -68,6 +68,7 @@ h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
 .pv{background:var(--soft);padding:10px;max-height:220px;overflow:auto;font:13px/1.4 ui-monospace,Menlo,monospace;tab-size:12}
 @media(max-width:600px){.outs{grid-template-columns:minmax(0,1fr)}}
 .wellbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:2px solid var(--ink);padding:10px 0;margin-top:24px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.sw{display:inline-block;width:26px;height:26px;border-radius:5px;border:1px solid #333;flex:none}.dot{display:inline-block;width:11px;height:11px;border-radius:50%;border:1px solid #333;margin-right:6px;vertical-align:-1px}
 .wellbar b{margin-right:4px}.wtab{min-height:40px;padding:0 12px;font-size:15px}.wtab.on{background:var(--ink);color:var(--bg)}
 .wtab small{display:block;font-size:11px;font-weight:400;line-height:1}
 .shotline{font-size:13px;margin-top:4px;color:var(--mut)}.shotline.mix{color:var(--ink);border-left:4px solid var(--red);padding-left:6px}.shotline select{min-height:32px;font-size:13px;padding:2px;margin-left:4px}
@@ -80,7 +81,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 23 · 2 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 24 · 5 Dec 2026</p>
 <p class="tip"><b>Before you start:</b> make a new folder for this job (e.g. on the Desktop, named for the pad or well). When you save, pick that folder and all the notes and text files go into it together.</p>
 </header>
 <main class="band" style="padding-top:0">
@@ -107,6 +108,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
 <label class="f">Company<input id="wCo" autocomplete="off"></label>
 <label class="f">Notes version<select id="wVer"><option value="12">7.9.4 — 12 guns, 120 stages</option><option value="20">7.8.1 — 20 guns, 50 stages</option></select></label>
+<label class="f">Well colour<span style="display:flex;gap:8px;align-items:center"><select id="wCol"><option>Red</option><option>Green</option><option>Blue</option><option>Yellow</option><option>Cyan</option><option>Magenta</option><option>Orange</option><option>Purple</option><option>Lime</option><option>Pink</option><option>Brown</option><option>Gray</option><option>Gold</option><option>Teal</option><option>Navy</option></select><span id="wColSw" class="sw"></span></span></label>
 <label class="f">Province<select id="wProv"><option>Alberta</option><option>British Columbia</option><option>Saskatchewan</option><option>Manitoba</option></select></label>
 </div>
 <div id="uwiWarn"></div>
@@ -142,8 +144,10 @@ ul.w{margin:6px 0;padding-left:20px}
 </div></section>
 
 <section><div class="n">6</div><div>
-<h2>Deviation</h2>
+<h2>Deviation &amp; reference sheet</h2>
 <div id="devOut"><p class="small">No directional survey loaded yet.</p></div>
+<div class="row"><button id="refBtn" disabled>Reference sheet</button><span class="msg" id="refMsg">Needs a directional survey.</span></div>
+<p class="small">One page, letter landscape: the well drawn round the edge with plugs, crossovers, tools and doglegs; deviation depths, markers and crossovers in large print in the centre. It opens in a new tab with the Print screen — print it, or pick “Save as PDF”.</p>
 </div></section>
 
 <section><div class="n">7</div><div>
@@ -518,7 +522,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='23';
+const PAGE_VER='24';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -530,6 +534,8 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=23"></script>
-<script src="notes.js?v=23"></script>
+<script src="prologue-export.js?v=24"></script>
+<script src="geometry.js?v=24"></script>
+<script src="refsheet.js?v=24"></script>
+<script src="notes.js?v=24"></script>
 </body></html>

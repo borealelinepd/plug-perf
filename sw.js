@@ -1,5 +1,5 @@
 // Offline support. On every update bump the version in three places: CACHE here, PAGE_VER + notes.js?v= in index.html, NOTES_VER in notes.js.
-const CACHE='plugperf-v23',CORE=['./','index.html','notes.js','prologue-export.js','jszip.min.js','notes-7.9.4.xlsx','notes-7.8.1-20-guns.xlsx','manifest.webmanifest','icon-192.png','icon-512.png'];
+const CACHE='plugperf-v24',CORE=['./','index.html','notes.js','prologue-export.js','geometry.js','refsheet.js','jszip.min.js','notes-7.9.4.xlsx','notes-7.8.1-20-guns.xlsx','manifest.webmanifest','icon-192.png','icon-512.png'];
 // Excel and PDF readers load from cdnjs; keep a copy so they also work with no signal after the first open.
 const LIBS=['https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js',
