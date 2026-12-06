@@ -114,6 +114,12 @@ async function readAny(f){
 }
 const tagOf=n=>{const ws=n.replace(/\.[a-z0-9]+$/i,'').split(/[\s_]+/),t=ws.find(w=>/^[0-9A-Z]$/.test(w));if(t)return t;const m=ws.map(w=>w.match(/^([A-Z])\d{1,2}-\d{1,2}$/)).find(Boolean);return m?m[1]:null};   // "A …", or pad-style names "L04-09", "L4-09"
 const tagNameOf=n=>{const w=n.split(/[\s_]+/).find(w=>/^[A-Z]\d{2}-\d{2}$/.test(w));return w||null};
+/* a well's name sitting in a sheet or file name ("J-Well 104_13-13…", sheet "J 104-13-13 Perfs"):
+   used to name the well instead of its UWI, never to group files. Letters only, so the
+   "… · well 1" blocks of a multi-well sheet keep their UWIs as names. */
+const wellNameOf=n=>{const s=String(n||'').replace(/\.[a-z0-9]+$/i,'').trim();
+  const m=s.match(/^([A-Z])\s*-?\s*well\b/i);if(m)return m[1].toUpperCase();
+  return s.split(/[\s_]+/).find(w=>/^[A-Z]$/.test(w))||null};
 /* one tally sheet listing every well on the pad (a "Pad Code" / "Well" column): one part per well */
 function splitByWell(x){
   const h=headerAt(x.grid,TALLY);if(!h)return null;
@@ -137,10 +143,10 @@ async function addFiles(list){
       const bases=new Set(useful.map(x=>x.uwi&&x.uwi.base).filter(Boolean));
       const perfSheets=useful.filter(x=>x.kind==='perf'&&headerAt(x.grid,[/^stage\b|^interval$/]));
       if(useful.some(x=>x.well))useful.forEach(x=>parts.push({id:++pid,split:1,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu,tag:x.well?tagOf(x.well):null,tagName:x.well&&tagNameOf(x.well)}));
-      else if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu}));
+      else if(bases.size>1)useful.forEach(x=>parts.push({id:++pid,file:`${f.name} · ${x.name}`,sheets:[x],kind:x.kind,uwi:x.uwi||fu,wname:wellNameOf(x.name)}));
       else if(perfSheets.length>1&&perfSheets.length===useful.length)   // one sheet per well (e.g. sheets "0", "A", "B"…)
         perfSheets.forEach(x=>parts.push({id:++pid,split:1,file:`${f.name} · ${x.name}`,sheets:[x],kind:'perf',uwi:x.uwi,tag:/^[0-9A-Z]{1,2}$/.test(x.name.trim())?x.name.trim():null,label:/^[A-Za-z][A-Za-z ]{1,24}$/.test(x.name.trim())&&x.name.trim().length>2?x.name.trim():null}));
-      else parts.push({id:++pid,label:labelOf(f.name),tag:tagOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
+      else parts.push({id:++pid,label:labelOf(f.name),tag:tagOf(f.name),wname:wellNameOf(f.name),inner:useful.map(uwiOfSheet).find(Boolean)||null,file:f.name,sheets,kind:['survey','tally','perf'].find(k=>sheets.some(x=>x.kind===k))||'none',uwi:fu});
     }catch(e){bad+=`<span class="warn">Could not read ${esc(f.name)}: ${esc(e.message)}</span><br>`}
   }
   $('fileMsg').innerHTML=bad;
@@ -220,6 +226,10 @@ function parseSurvey(g){
   for(const r of g.slice(0,h.row)){const c0=String(r[0]);if(/directional|survey\s*co|service/i.test(c0))continue;
     if(/licensee|operator|^\W*(h\s+)?company\b/i.test(c0)){const inl=c0.match(/(?:licensee|operator|company)\s*:\s*(\S.*)$/i);const v=inl?inl[1].trim():String(r[1]??'').trim();if(v){company=v;break}}}
   const dev=DEV.map(t=>{
+    // 90° = where the well is usably horizontal (the landing point / heel). A build that stalls
+    // just short — L of the Cygnet pad sits at 89.3–89.6° for 130 m before it tips past 90 —
+    // must not push this 130 m deeper than where the hole actually landed.
+    if(t===90){const h=st.find((s,k)=>k>0&&s.inc>=89);if(h)return {t,md:Math.round(h.md),inc:h.inc,near:st.some(s=>s.inc>=t)?0:1}}
     const i=st.findIndex((s,k)=>k>0&&s.inc>=t);
     if(i>0){const a=st[i-1],b=st[i],s=Math.abs(a.inc-t)<=Math.abs(b.inc-t)?a:b;return {t,md:Math.round(s.md),inc:s.inc}}
     const mx=st.reduce((a,b)=>b.inc>a.inc?b:a);
@@ -282,8 +292,9 @@ function regroup(){
     let u=(pu&&pu.pre?pu:null)||w.parts.map(p=>p.uwi).find(x=>x&&x.pre)||pu||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
     if(padLoc(u)&&w.label)u=null;
     if(u)w.uwi=u;
-    if(w.label&&!w.dirty.wName)w.vals.wName=w.label;
-    if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName&&!w.label)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
+    const wn=w.label||w.parts.map(p=>p.wname).find(Boolean);   // a name from the files beats the UWI
+    if(wn&&!w.dirty.wName)w.vals.wName=wn;
+    if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName&&!wn)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
     if(!w.dirty.wProv&&w.survey&&w.survey.lon!=null&&w.survey.lon<-120.0)w.vals.wProv='British Columbia';   // west of 120°W
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
