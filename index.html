@@ -245,7 +245,7 @@ function roleOf(h){
   if(/plug|\bbp\b/.test(h)&&!/length/.test(h))return 'plug';                                 // "Stage Length (m) Plug to Plug" is a length, not a plug depth
   if(/cluster/.test(h)&&/depth|top|\bmd\b|mmd/.test(h))return 'perf';
   if(/shots?\b|\bspf\b|charges/.test(h)&&!/depth|date|time|\(m\)/.test(h)&&!/total\s*shots?\s*\(\s*stage\s*\)/.test(h))return 'shots';   // "(m)" = a distance; "Total Shots (Stage)" is the stage's total, not per perf
-  if(/cluster/.test(h)&&!/total|count|number|spacing|\bsp\b/.test(h))return 'perf';           // cluster columns headed only "Toe Cluster 1" … "Heel Cluster 7", with "Depth (mKB)" on the row instead
+  if(/cluster\s*#?\s*\d+$/.test(h))return 'perf';   // a column per cluster, headed only "Toe Cluster 1" … "Heel Cluster 7", with "Depth (mKB)" on the row instead. The heading must name the cluster's number: one column headed "Cluster" or "Cluster#" holds a running cluster count, not a depth, and its numbers pass 200 part way down a well
   if(/\btop\b/.test(h))return 'top';
   if(/\bbot|btm|\bbase\b/.test(h))return 'bot';
   if(/^(interval|int)\s*(#|no\.?)?$/.test(h))return 'stage';
