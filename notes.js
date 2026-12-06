@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='24';
+window.NOTES_VER='25';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -375,7 +375,7 @@ function refData(){
 }
 function renderRef(){
   const b=$('refBtn');if(!b)return;
-  b.disabled=!survey;$('refMsg').textContent=survey?'':'Needs a directional survey.';
+  b.disabled=!survey;$('v3dBtn').disabled=!survey;$('refMsg').textContent=survey?'':'Needs a directional survey.';
 }
 function renderDev(){
   if(!survey){renderRef();$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
@@ -631,6 +631,12 @@ $('refBtn').onclick=()=>{
   if(!d){m.innerHTML='<span class="warn">Couldn’t draw the well — the survey needs at least 3 stations.</span>';return}
   try{if(!RefSheet.open(d))m.innerHTML='<span class="warn">The browser blocked the new tab — allow pop-ups for this site and try again.</span>';else m.textContent=''}
   catch(e){m.innerHTML=`<span class="warn">Couldn’t build the sheet: ${esc(e.message)}</span>`}
+};
+$('v3dBtn').onclick=()=>{
+  const d=refData(),m=$('refMsg');
+  if(!d){m.innerHTML='<span class="warn">Couldn’t draw the well — the survey needs at least 3 stations.</span>';return}
+  try{if(!View3D.open(d))m.innerHTML='<span class="warn">The browser blocked the new tab — allow pop-ups for this site and try again.</span>';else m.textContent=''}
+  catch(e){m.innerHTML=`<span class="warn">Couldn’t build the 3D view: ${esc(e.message)}</span>`}
 };
 $('wCol').addEventListener('change',()=>{dirty.wCol=1;if(cur())cur().vals.wCol=$('wCol').value;swatch();renderBar()});
 /* ---------- file input ---------- */
