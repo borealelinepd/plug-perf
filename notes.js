@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='27';
+window.NOTES_VER='27.1';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -591,7 +591,27 @@ function jobsFor(){
   return jobs;
 }
 async function pickDir(){try{return await showDirectoryPicker({id:'well-notes',mode:'readwrite',startIn:'desktop'})}catch(e){if(e.name==='AbortError')return null;throw e}}
-async function writeTo(dir,jobs){const out=[];for(const j of jobs){const blob=await j.make(),n=await freeName(dir,j.name),h=await dir.getFileHandle(n,{create:true}),w=await h.createWritable();await w.write(blob);await w.close();out.push(n)}return out}
+/* Writes each file into the picked folder. A file that changes on disk mid-save (OneDrive / Teams syncing the folder)
+   makes Chrome/Edge throw InvalidStateError, so each file gets a few tries with a fresh handle, and one failure
+   doesn't stop the rest: failures are collected in `failed`. */
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function writeOne(dir,n,blob){
+  let last;
+  for(let t=0;t<5;t++){
+    try{const h=await dir.getFileHandle(n,{create:true}),w=await h.createWritable({keepExistingData:false});await w.write(blob);await w.close();return}
+    catch(e){last=e;if(e.name==='AbortError'||e.name==='NotAllowedError'||e.name==='SecurityError')throw e;await wait(400*(t+1))}
+  }
+  throw last;
+}
+async function writeTo(dir,jobs,failed){const out=[];for(const j of jobs){let n=j.name,blob=null;try{blob=await j.make();n=await freeName(dir,j.name);await writeOne(dir,n,blob);out.push(n)}catch(e){if(!failed)throw e;failed.push({name:n,err:e,blob,dir})}}return out}
+let lastFail=[];
+const failMsg=f=>{lastFail=f.filter(x=>x.blob&&x.dir);return f.length?`<br><span class="warn">Not saved (${f.length}): ${f.map(x=>esc(x.name)).join(', ')} — ${esc(String(f[0].err.message||f[0].err.name).replace(/\.+$/,''))}.</span> <span class="small">This happens when OneDrive or Teams is syncing the folder while the app saves.</span>${lastFail.length?' <button class="retryFail">Try again</button>':''}`:''};
+document.addEventListener('click',async e=>{
+  if(!e.target.classList||!e.target.classList.contains('retryFail'))return;
+  const box=e.target.parentElement,todo=lastFail,done=[],still=[];e.target.disabled=true;
+  for(const x of todo){try{await writeOne(x.dir,x.name,x.blob);done.push(x.name)}catch(err){still.push({...x,err})}}
+  box.innerHTML=(done.length?`<span class="okc">Saved ${done.map(esc).join(', ')}</span>`:'')+failMsg(still);
+});
 async function downloadAll(jobs){const out=[];for(const j of jobs){download(await j.make(),j.name);out.push(j.name);await new Promise(r=>setTimeout(r,500))}return out}
 $('save').onclick=async()=>{
   const m=$('saveMsg');
@@ -600,7 +620,7 @@ $('save').onclick=async()=>{
   if(!jobs.length){m.innerHTML='<span class="warn">Nothing to save — tick a file that has data.</span>';return}
   $('save').disabled=true;m.textContent='Building…';
   try{
-    if(window.showDirectoryPicker&&jobs.length>1){const dir=await pickDir();if(!dir){m.textContent='';return}const done=await writeTo(dir,jobs);m.innerHTML=`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`}
+    if(window.showDirectoryPicker&&jobs.length>1){const dir=await pickDir();if(!dir){m.textContent='';return}const failed=[],done=await writeTo(dir,jobs,failed);m.innerHTML=(done.length?`<span class="okc">Saved to ${esc(dir.name)}: ${done.map(esc).join(', ')}</span>`:'')+failMsg(failed)}
     else if(window.showSaveFilePicker&&jobs.length===1){
       const j=jobs[0],ext=j.name.slice(j.name.lastIndexOf('.'));
       try{const h=await showSaveFilePicker({id:'well-notes',suggestedName:j.name,startIn:'desktop',types:[{description:ext==='.txt'?'Text file':ext==='.csv'?'CSV file':'Excel workbook',accept:{[j.type]:[ext]}}]});const w=await h.createWritable();await w.write(await j.make());await w.close();m.innerHTML=`<span class="okc">Saved ${esc(h.name)}</span>`}
@@ -626,12 +646,13 @@ $('allWells').addEventListener('click',async e=>{
   if(!todo.length){m.innerHTML='<span class="warn">No wells ticked.</span>';return}
   const back=act;let dir=null;
   if(window.showDirectoryPicker){dir=await pickDir();if(!dir)return}
-  e.target.disabled=true;const done=[];
+  e.target.disabled=true;const done=[],failed=[];
   try{
-    for(const i of todo){activate(i);m.textContent=`Building ${wLabel(wells[i])}…`;const jobs=jobsFor();done.push(...(dir?await writeTo(dir,jobs):await downloadAll(jobs)))}
+    for(const i of todo){activate(i);m.textContent=`Building ${wLabel(wells[i])}…`;let jobs;try{jobs=jobsFor()}catch(err){failed.push({name:wLabel(wells[i]),err});continue}done.push(...(dir?await writeTo(dir,jobs,failed):await downloadAll(jobs)))}
     activate(back);
-    $('allMsg').innerHTML=`<span class="okc">Saved ${todo.length} wells${dir?' to '+esc(dir.name):' to Downloads'}: ${done.map(esc).join(', ')}</span>`;
-  }catch(err){activate(back);$('allMsg').innerHTML=`<span class="warn">Couldn’t save: ${esc(err.message)}</span>`}
+    $('allMsg').innerHTML=`<span class="okc">Saved ${done.length} file${done.length===1?'':'s'} for ${todo.length} wells${dir?' to '+esc(dir.name):' to Downloads'}: ${done.map(esc).join(', ')}</span>`+failMsg(failed);
+  }catch(err){activate(back);$('allMsg').innerHTML=`<span class="warn">Couldn’t save: ${esc(err.message)}</span>`+failMsg(failed)}
+  finally{e.target.disabled=false}
 });
 
 $('refBtn').onclick=()=>{
