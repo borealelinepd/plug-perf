@@ -370,12 +370,13 @@ function refData(){
   const perfPart=w&&w.parts.find(p=>p.id===w.perfPart);
   return {geo,name:$('wName').value.trim()||'Well',uwi:$('wUwi').value.trim(),company:$('wCo').value.trim(),province:$('wProv').value,
     colour:colourOf($('wCol').value),dev:survey.dev,markers:tally?tally.markers.slice(0,15):[],pups:!!(tally&&tally.pupNote),
-    xos:allXOs(),tools:tally?tally.tools:[],tally,plugs,
+    xos:allXOs(),tools:tally?tally.tools:[],tally,plugs,survey:{n:survey.n},
     files:{survey:survey.file,tally:tally&&tally.file,perf:perfPart&&perfPart.file},version:window.NOTES_VER,date:new Date().toISOString().slice(0,10)};
 }
 function renderRef(){
   const b=$('refBtn');if(!b)return;
-  b.disabled=!survey;$('v3dBtn').disabled=!survey;$('refMsg').textContent=survey?'':'Needs a directional survey.';
+  b.disabled=!survey;$('v3dBtn').disabled=!survey;if(survey&&window.View3D)View3D.load().catch(()=>{});   // fetch three.js ahead of the click
+$('refMsg').textContent=survey?'':'Needs a directional survey.';
 }
 function renderDev(){
   if(!survey){renderRef();$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}

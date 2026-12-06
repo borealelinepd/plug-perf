@@ -45,12 +45,13 @@ Excel recalculates everything when the saved file is opened.
 - Crossovers: tally rows with an X/O code or “crossover” / “X/O” in the description; a program note like “4.5'' X/O MD 2487.6” is added when no tally crossover is within 5 m.
 
 ## 3D well view (app v25)
-**3D view** (step 6) opens the well in a new tab, built from the survey (minimum curvature, same as the reference sheet). It has its own small renderer in `view3d.js` (no outside library, works offline).
-- Drag to turn · wheel / pinch to zoom · right-drag, Shift-drag or two fingers to pan · R resets. Buttons: 3D, Plan (top), Side (looking across the lateral's direction).
-- Shows markers (blue), crossovers (orange), plugs with stage numbers, tools (purple), doglegs ≥ 5.0°/30 m (red), KOP, landing, TD, a surface grid with north and a TVD scale. Point at the well (or tap) for MD, TVD, inclination, azimuth, N/E and nearby markers/plugs.
-- "Stretch lateral TVD" exaggerates the lateral's rises and drops below the landing point (×1–×20); the vertical and build stay true.
+**3D view** (step 6) opens the well in a new tab, based on the Wellbore 3D Viewer demo. It uses three.js r147 stored in this repo (`three.min.js`, MIT licence), so nothing loads from a CDN, and the app's offline cache keeps a copy. Positions come from the app's minimum-curvature survey (`geometry.js`).
+- 3D tube of the well with the wellhead, a surface grid, the well's shadow on the surface, a TVD scale, and KOP / Heel / TD.
+- Views: 3D, Plan view, Section view (across the vertical-section direction, wellhead to TD), Lateral, Fit. Drag to turn, right-drag or Shift-drag to move, scroll or pinch to zoom. Click the well for MD, TVD, inclination, azimuth, metres above TD and any marker / X/O / stage plug nearby.
+- Tube colour: **Well colour** (default; dogleg stretches ≥ 5.0°/30 m in red), Inclination, or Dogleg. Metres / feet.
+- From the files: markers (claret; the full joint length), crossovers (amber), tools (purple: toe ports, float collar, shoe, subs…, deeper than 30 m) and plugs (white discs; stage numbers on request). The side table lists markers, crossovers and tools with MD / TVD / Inc and a Go button.
+- Below: plan view and the lateral TVD profile (depth stretched, plugs ticked along the bottom).
 - Tally items past the survey's last station are drawn straight on along its last direction.
-- The well is drawn in the well colour. A survey without azimuth is drawn in one plane (noted under the view).
 
 ## Well colour
 Each well has a **Well colour** (Well details) from the notes' own “Well Color” list (Data Entry B2: Red, Green, Blue, Yellow, Cyan, Magenta, Orange, Purple, Lime, Pink, Brown, Gray, Gold, Teal, Navy). It's written to Data Entry B2, so the workbook's own rules colour every sheet, and it colours the reference sheet title and the well's tab. Wells get different colours by default (Orange, Blue, Green, Magenta, Teal…).

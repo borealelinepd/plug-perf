@@ -1,175 +1,287 @@
-/* Interactive 3D well view. Self-contained (no outside library): the page it opens carries its own
-   small canvas renderer, so it works offline. Drag to turn, wheel / pinch to zoom, right-drag or
-   two fingers to pan. Markers, crossovers, plugs and tools come from the parsed files. */
+/* Interactive 3D well view, based on the Wellbore 3D Viewer demo. Uses three.js stored in this repo
+   (three.min.js, r147), so nothing loads from a CDN. Markers, crossovers, tools and plugs come from
+   the parsed files; the tube is drawn in the well colour (or by inclination / dogleg). */
 window.View3D=(()=>{
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
-/* ---- runs inside the new tab ---- */
+const CSS=`
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5e504a,#b9aaa3);--teal:light-dark(#0d7680,#3fb6bf);--cl:light-dark(#990f3d,#f0628f);--xo:light-dark(#9a6a00,#f2c14e);--tool:light-dark(#6b21a8,#c49bf2);--panel:light-dark(#fff3ef,#261d19);--line:light-dark(#e6bfb3,#43342d)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,"Segoe UI",Arial,sans-serif;overflow-x:clip}
+.band{padding:clamp(18px,2.6vw,34px) max(4vw,16px)}
+.chip{display:inline-block;font-weight:800;font-size:15px;padding:3px 12px;border-radius:4px;border:1px solid rgba(0,0,0,.35);margin-bottom:10px}
+h1{font-weight:800;font-size:clamp(24px,3.2vw,38px);line-height:1.08;margin:0 0 6px;text-wrap:balance;max-width:34ch}
+h2{font-size:19px;margin:0 0 8px;font-weight:800}
+.meta{color:var(--mute);font-size:14px;margin:0}
+.stats{display:flex;flex-wrap:wrap;gap:10px 36px;margin-top:16px}
+.stats b{display:block;font-size:26px;font-weight:800;line-height:1.1;white-space:nowrap}
+.stats span{font-size:13px;color:var(--mute)}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:20px;padding:0 max(4vw,16px)}
+#vp{position:relative;height:min(72vh,680px);min-height:420px;background:#14100e;border-radius:6px;overflow:hidden;touch-action:none}
+#vp canvas{display:block;width:100%;height:100%;cursor:grab}
+#labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.lab{position:absolute;left:0;top:0;white-space:nowrap;font-size:13px;line-height:1.25;padding:2px 6px;border-radius:3px;margin:-24px 0 0 10px;color:#fff;background:rgba(20,16,14,.78);border-left:3px solid #fff}
+.lab small{opacity:.75;margin-left:5px}
+.lab.m{border-color:#f0628f}.lab.xo{border-color:#f2c14e}.lab.tool{border-color:#c49bf2}.lab.k{border-color:#cfc6c1;background:rgba(20,16,14,.55)}
+.lab.p{border-color:#ffffff;background:rgba(20,16,14,.5);font-size:11px;padding:0 4px}
+.lab.r{margin:-9px 0 0 -58px;background:none;border:0;color:#a8988f;font-size:12px;padding:0;width:50px;text-align:right}
+.lab .st{position:absolute;left:-3px;top:100%;width:1px;background:rgba(255,255,255,.45)}
+.tools{position:absolute;top:10px;left:10px;right:10px;display:flex;flex-wrap:wrap;gap:6px;pointer-events:none}
+.tools>*{pointer-events:auto}
+.tb{font:600 13px "Libre Franklin",system-ui,sans-serif;min-height:36px;padding:0 12px;border-radius:4px;border:1px solid #4a3c35;background:rgba(28,21,18,.85);color:#f3e9e4;cursor:pointer}
+.tb[aria-pressed=true]{background:#3fb6bf;color:#10201f;border-color:#3fb6bf}
+.tb:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid #3fb6bf;outline-offset:2px}
+#legend{position:absolute;right:10px;bottom:10px;color:#d9cdc7;font-size:12px;background:rgba(20,16,14,.8);padding:8px 10px;border-radius:4px}
+#legend i{display:block;width:150px;height:8px;border-radius:2px;margin:4px 0}
+#ro{position:absolute;left:10px;bottom:10px;color:#f3e9e4;font-size:13px;background:rgba(20,16,14,.88);padding:8px 12px;border-radius:4px;display:none;max-width:calc(100% - 190px)}
+#ro b{display:block;font-size:14px}
+#hint{position:absolute;left:12px;top:56px;color:#a8988f;font-size:12px;pointer-events:none}
+aside{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:16px;display:flex;flex-direction:column;gap:12px;max-height:min(72vh,680px);min-height:420px}
+.seg{display:flex;gap:0;border:1px solid var(--line);border-radius:4px;overflow:hidden;width:max-content}
+.seg button{font:600 13px "Libre Franklin",system-ui,sans-serif;min-height:36px;padding:0 11px;border:0;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--teal);color:#fff}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px;color:var(--mute)}
+.row label{display:flex;gap:4px;align-items:center;cursor:pointer}
+.tw{overflow:auto;flex:1;border-top:1px solid var(--line)}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th{text-align:left;font-weight:600;color:var(--mute);padding:6px 4px;position:sticky;top:0;background:var(--panel)}
+td{padding:4px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ty{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:6px}
+.ic{min-width:36px;min-height:32px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:3px;cursor:pointer;font:600 13px "Libre Franklin",system-ui,sans-serif}
+.note{font-size:13px;color:var(--mute);margin:0}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.fig{position:relative;min-height:340px;background:var(--panel);border:1px solid var(--line);border-radius:6px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+svg text{font:12px "Libre Franklin",system-ui,sans-serif;fill:var(--mute)}
+svg .lt{fill:var(--ink);font-weight:600}
+.src{font-size:13px;color:var(--mute);max-width:90ch}
+@media(max-width:980px){.main{grid-template-columns:minmax(0,1fr)}aside{max-height:none}.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){#hint{display:none}#vp{height:62vh;min-height:380px}#ro{max-width:calc(100% - 20px);bottom:70px}.stats b{font-size:21px}}`;
+
+/* ---- runs inside the new tab (needs THREE) ---- */
 function runtime(D){
-  const R=Math.PI/180,cv=document.getElementById('c'),ctx=cv.getContext('2d'),info=document.getElementById('info');
-  const st=D.st.map(a=>({md:a[0],inc:a[1],az:a[2],tvd:a[3],n:a[4],e:a[5]}));
-  const last=st[st.length-1];
-  /* position at any MD: linear between stations, straight on past the last one */
-  function at(md){
-    if(md<=st[0].md)return st[0];
-    for(let i=1;i<st.length;i++)if(st[i].md>=md){const a=st[i-1],b=st[i],f=(md-a.md)/((b.md-a.md)||1);
-      return {md,inc:a.inc+(b.inc-a.inc)*f,az:b.az,tvd:a.tvd+(b.tvd-a.tvd)*f,n:a.n+(b.n-a.n)*f,e:a.e+(b.e-a.e)*f}}
-    const d=md-last.md,i=last.inc*R,z=(last.az||0)*R;
-    return {md,inc:last.inc,az:last.az,tvd:last.tvd+d*Math.cos(i),n:last.n+d*Math.sin(i)*Math.cos(z),e:last.e+d*Math.sin(i)*Math.sin(z),past:true};
-  }
-  const tdDraw=Math.max(last.md,...D.extra);
-  const samples=[];for(let md=0;md<tdDraw;md+=Math.max(2,tdDraw/1500))samples.push(at(md));samples.push(at(tdDraw));
-  // lateral direction in plan (surface to TD) for the side view
-  const end=samples[samples.length-1],hd=Math.hypot(end.e,end.n);
-  const sideYaw=hd>50?Math.atan2(end.n,end.e):0;
-  const S={yaw:sideYaw-35*R,pitch:22*R,scale:1,px:0,py:0,ex:1,show:{plugs:true,markers:true,xo:true,tools:true,labels:true,dl:true}};
-  let W=0,H=0,dpr=1;
-  const landTvd=D.eob!=null?at(D.eob).tvd:null;
-  // stretch only exaggerates the lateral's ups and downs (TVD below/above the landing point)
-  const world=p=>({x:p.e,y:p.n,z:-(landTvd!=null&&S.ex!==1&&p.md!=null&&p.md>=D.eob?landTvd+(p.tvd-landTvd)*S.ex:p.tvd)});
-  function proj(p){const w=world(p),c=Math.cos(S.yaw),s=Math.sin(S.yaw),x1=w.x*c+w.y*s,y1=-w.x*s+w.y*c,cp=Math.cos(S.pitch),sp=Math.sin(S.pitch);
-    return {x:W/2+S.px+x1*S.scale,y:H/2+S.py-(w.z*cp+y1*sp)*S.scale,d:y1*cp-w.z*sp}}
-  function fit(){
-    S.scale=1;S.px=S.py=0;const g=grid(),ps=[...samples,{e:g.x0,n:g.y0,tvd:0},{e:g.x1,n:g.y0,tvd:0},{e:g.x0,n:g.y1,tvd:0},{e:g.x1,n:g.y1,tvd:0}].map(proj);
-    const xs=ps.map(p=>p.x),ys=ps.map(p=>p.y),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
-    const sc=Math.min((W-90)/Math.max(1,x1-x0),(H-110)/Math.max(1,y1-y0));
-    S.scale=sc;S.px=-((x0+x1)/2-W/2)*sc;S.py=-((y0+y1)/2-H/2)*sc+10;
-  }
-  function size(){dpr=window.devicePixelRatio||1;W=cv.clientWidth;H=cv.clientHeight;cv.width=W*dpr;cv.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0)}
-  const nice=v=>{const p=Math.pow(10,Math.floor(Math.log10(v))),m=v/p;return (m<1.5?1:m<3.5?2.5:m<7.5?5:10)*p};
-  function grid(){const es=samples.map(p=>p.e),ns=samples.map(p=>p.n),pad=Math.max(150,(Math.max(...es)-Math.min(...es)+Math.max(...ns)-Math.min(...ns))*0.08);
-    const x0=Math.min(...es)-pad,x1=Math.max(...es)+pad,y0=Math.min(...ns)-pad,y1=Math.max(...ns)+pad;return {x0,x1,y0,y1,s:nice(Math.max(x1-x0,y1-y0)/8)}}
-  let labels=[];
-  function label(x,y,t,o){labels.push({x,y,t,...o})}
-  function line(a,b,col,w,dash){ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.setLineDash(dash||[]);ctx.stroke();ctx.setLineDash([])}
-  function poly(pts,col,w){ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.strokeStyle=col;ctx.lineWidth=w;ctx.lineJoin='round';ctx.lineCap='round';ctx.stroke()}
-  function dot(p,r,fill,stroke){ctx.beginPath();ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle=fill;ctx.fill();if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=1.2;ctx.stroke()}}
-  const segPts=(a,b)=>{const out=[];const step=Math.max(1,(b-a)/60);for(let md=a;md<b;md+=step)out.push(proj(at(md)));out.push(proj(at(b)));return out};
-  function draw(){
-    ctx.clearRect(0,0,W,H);labels=[];
-    // ground grid at surface
-    const G=grid(),gx0=G.x0,gx1=G.x1,gy0=G.y0,gy1=G.y1,gs=G.s;
-    for(let x=Math.ceil(gx0/gs)*gs;x<=gx1;x+=gs)line(proj({e:x,n:gy0,tvd:0}),proj({e:x,n:gy1,tvd:0}),x===0?'#b9c2cc':'#e3e7eb',1);
-    for(let y=Math.ceil(gy0/gs)*gs;y<=gy1;y+=gs)line(proj({e:gx0,n:y,tvd:0}),proj({e:gx1,n:y,tvd:0}),y===0?'#b9c2cc':'#e3e7eb',1);
-    // north arrow on the grid
-    {const a=proj({e:gx1-gs*0.6,n:gy1-gs*1.4,tvd:0}),b=proj({e:gx1-gs*0.6,n:gy1-gs*0.4,tvd:0});line(a,b,'#555',2);dot(b,3,'#555');label(b.x,b.y-8,'N',{bold:1,pri:5,col:'#333',bg:0})}
-    // TVD axis under the surface location
-    const tvdMax=Math.max(...samples.map(p=>p.tvd)),ts=nice(tvdMax/6);
-    if(S.pitch<70*R){line(proj({e:0,n:0,tvd:0}),proj({e:0,n:0,tvd:tvdMax}),'#c7ced6',1,[4,4]);
-    for(let t=ts;t<=tvdMax;t+=ts){const p=proj({e:0,n:0,tvd:t});line({x:p.x-4,y:p.y},{x:p.x+4,y:p.y},'#9aa4ae',1);label(p.x-8,p.y+4,`${t} TVD`,{size:10,col:'#8a939c',right:1,pri:0,bg:0})}}
-    // well
-    const pts=samples.map(proj);
-    poly(pts,D.col.bg,9);poly(pts,'#1d1d1f',2.4);
-    if(S.show.dl)D.dl.forEach(x=>poly(segPts(x[0],x[1]),'#d0021b',5));
-    dot(proj(st[0]),5,'#fff','#1d1d1f');label(proj(st[0]).x+8,proj(st[0]).y-8,'Surface',{size:11,pri:4,col:'#333'});
-    {const p=proj(at(tdDraw));dot(p,4.5,'#1d1d1f');label(p.x+8,p.y+14,`TD ${Math.round(tdDraw)}`,{size:11,pri:4,col:'#333'})}
-    if(D.kop>0){const p=proj(at(D.kop));dot(p,3.5,'#1f4e79');label(p.x+8,p.y,`KOP ${Math.round(D.kop)}`,{size:11,pri:3,col:'#1f4e79'})}
-    if(D.eob!=null){const p=proj(at(D.eob));dot(p,3.5,'#1f4e79');label(p.x+8,p.y-10,`Landing ${Math.round(D.eob)}`,{size:11,pri:3,col:'#1f4e79'})}
-    // plugs
-    if(S.show.plugs){const every=D.plugs.length>60?10:D.plugs.length>25?5:1;
-      D.plugs.forEach((s,i)=>{const p=proj(at(s.md));dot(p,2.6,'#fff','#333');if(S.show.labels&&(s.n%every===0||i===0||i===D.plugs.length-1))label(p.x,p.y-9,String(s.n),{size:10,col:'#444',center:1,pri:1,bg:0})})}
-    // markers
-    if(S.show.markers)D.markers.forEach((m,i)=>{const pp=segPts(m.top,Math.max(m.bot,m.top+0.5));poly(pp,'#fff',8);poly(pp,'#2563eb',5);const p=pp[0];
-      if(S.show.labels)label(p.x+10,p.y-10,`M${i+1}  ${m.top.toFixed(2)}`,{size:12,bold:1,col:'#1d4ed8',pri:3,lead:p})});
-    // tools
-    if(S.show.tools)D.tools.forEach(t=>{const p=proj(at(t.top));dot(p,4,'#6b21a8','#fff');if(S.show.labels)label(p.x+10,p.y+16,`${t.label} ${t.top.toFixed(2)}`,{size:11,col:'#6b21a8',pri:2,lead:p})});
-    // crossovers
-    if(S.show.xo)D.xos.forEach(x=>{const p=proj(at(x.top));dot(p,6.5,'#ea580c','#fff');if(S.show.labels)label(p.x+12,p.y-14,`X/O ${x.top.toFixed(2)}`,{size:13,bold:1,col:'#c2410c',pri:4,lead:p})});
-    // labels, most important first, skipping any that would overlap
-    const boxes=[];ctx.textBaseline='alphabetic';
-    labels.sort((a,b)=>b.pri-a.pri).forEach(l=>{
-      ctx.font=`${l.bold?'700 ':''}${l.size||11}px Arial, Helvetica, sans-serif`;const w=ctx.measureText(l.t).width,h=(l.size||11);
-      const base=l.right?l.x-w:l.center?l.x-w/2:l.x;
-      // labels with a leader may move to another side of their point
-      const cands=l.lead?[[base,l.y],[base,l.lead.y+h+12],[l.lead.x-w-12,l.y],[l.lead.x-w-12,l.lead.y+h+12],[base,l.y-h-8],[l.lead.x-w-12,l.y-h-8]]:[[base,l.y]];
-      let x,b;
-      for(const [cx,cy] of cands){const bb={x1:cx-3,x2:cx+w+3,y1:cy-h,y2:cy+4};if(!boxes.some(o=>bb.x1<o.x2&&bb.x2>o.x1&&bb.y1<o.y2&&bb.y2>o.y1)){x=cx;b=bb;l.y=cy;break}}
-      if(!b)return;boxes.push(b);
-      if(l.lead)line(l.lead,{x:x+(x<l.lead.x?w+2:-2),y:l.y-h/3},l.col,0.8);
-      if(l.bg!==0){ctx.fillStyle='rgba(255,255,255,.85)';ctx.fillRect(b.x1,b.y1,b.x2-b.x1,b.y2-b.y1)}
-      ctx.fillStyle=l.col||'#222';ctx.fillText(l.t,x,l.y);
-    });
-    if(hover){const p=proj(hover);dot(p,5,'#000');dot(p,2.5,'#fff')}
-  }
-  // ---- readout ----
-  let hover=null;
-  function pick(mx,my){let best=null,bd=16;for(const s of samples){const p=proj(s),d=Math.hypot(p.x-mx,p.y-my);if(d<bd){bd=d;best=s}}return best}
-  function readout(s){
-    hover=s;if(!s){info.innerHTML=D.hint;draw();return}
-    const near=[];
-    D.markers.forEach((m,i)=>{if(s.md>=m.top-3&&s.md<=m.bot+3)near.push(`Marker ${i+1}`)});
-    D.xos.forEach(x=>{if(Math.abs(s.md-x.top)<8)near.push(`X/O ${x.top.toFixed(2)}`)});
-    const pl=D.plugs.reduce((a,b)=>!a||Math.abs(b.md-s.md)<Math.abs(a.md-s.md)?b:a,null);if(pl&&Math.abs(pl.md-s.md)<15)near.push(`Stage ${pl.n} plug ${pl.md.toFixed(1)}`);
-    info.innerHTML=`<b>MD ${s.md.toFixed(1)} m</b> · TVD ${s.tvd.toFixed(1)} · Inc ${s.inc.toFixed(1)}°${s.az!=null&&D.hasAz?` · Azi ${s.az.toFixed(1)}°`:''} · N ${s.n.toFixed(0)} · E ${s.e.toFixed(0)}${s.past?' · past survey TD':''}${near.length?` · <b>${near.join(' · ')}</b>`:''}`;
-    draw();
-  }
-  // ---- controls ----
-  let drag=null;const pts=new Map();
-  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});drag={b:e.button,shift:e.shiftKey,x:e.clientX,y:e.clientY,moved:0}});
-  cv.addEventListener('pointermove',e=>{
-    const r=cv.getBoundingClientRect();
-    if(!drag){if(e.pointerType==='mouse')readout(pick(e.clientX-r.left,e.clientY-r.top));return}
-    const prev=pts.get(e.pointerId);if(!prev)return;
-    if(pts.size===2){
-      const other=[...pts.entries()].find(([k])=>k!==e.pointerId)[1];
-      const d0=Math.hypot(prev.x-other.x,prev.y-other.y),d1=Math.hypot(e.clientX-other.x,e.clientY-other.y);
-      zoomAt((e.clientX+other.x)/2-r.left,(e.clientY+other.y)/2-r.top,d1/(d0||1));
-      S.px+=(e.clientX-prev.x)/2;S.py+=(e.clientY-prev.y)/2;
-    }else{
-      const dx=e.clientX-prev.x,dy=e.clientY-prev.y;drag.moved+=Math.abs(dx)+Math.abs(dy);
-      if(drag.b===2||drag.b===1||drag.shift){S.px+=dx;S.py+=dy}
-      else{S.yaw-=dx*0.008;S.pitch=Math.max(-5*R,Math.min(90*R,S.pitch+dy*0.008))}
-    }
-    pts.set(e.pointerId,{x:e.clientX,y:e.clientY});draw();
-  });
-  const up=e=>{pts.delete(e.pointerId);if(drag&&drag.moved<6&&e.pointerType!=='mouse'){const r=cv.getBoundingClientRect();readout(pick(e.clientX-r.left,e.clientY-r.top))}if(!pts.size)drag=null};
-  cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-  cv.addEventListener('contextmenu',e=>e.preventDefault());
-  cv.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse'&&!drag)readout(null)});
-  function zoomAt(mx,my,f){S.px=mx-W/2-(mx-W/2-S.px)*f;S.py=my-H/2-(my-H/2-S.py)*f;S.scale*=f}
-  cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect();zoomAt(e.clientX-r.left,e.clientY-r.top,Math.exp(-e.deltaY*0.0015));draw()},{passive:false});
-  const views={v3d:()=>{S.yaw=sideYaw-35*R;S.pitch=22*R},plan:()=>{S.yaw=0;S.pitch=90*R},side:()=>{S.yaw=sideYaw;S.pitch=0}};
-  document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{views[b.dataset.view]();fit();draw()});
-  document.querySelectorAll('[data-show]').forEach(b=>b.onchange=()=>{S.show[b.dataset.show]=b.checked;draw()});
-  const ex=document.getElementById('ex');ex.oninput=()=>{S.ex=+ex.value;document.getElementById('exv').textContent=`×${ex.value}`;fit();draw()};
-  addEventListener('resize',()=>{size();draw()});
-  addEventListener('keydown',e=>{if(e.key==='r'||e.key==='R'){views.v3d();fit();draw()}});
-  size();fit();readout(null);
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const FT=3.28084,R=Math.PI/180,VSD=D.vsd;
+let U="m",CM="well";
+const L=m=>U==="ft"?m*FT:m;
+const f=(m,d=1)=>L(m).toLocaleString(undefined,{minimumFractionDigits:d,maximumFractionDigits:d});
+const uu=()=>U==="ft"?"ft":"m";
+// positions from the app (minimum curvature), plus dogleg severity from the app's merged stations
+const P=D.st.map(a=>({md:a[0],inc:a[1],azi:a[2]??0,tvd:a[3],ns:a[4],ew:a[5]}));
+const dlsAt=md=>{for(const x of D.dl)if(md>=x[0]&&md<=x[1])return x[2];return 0};
+P.forEach(p=>{p.vs=p.ns*Math.cos(VSD*R)+p.ew*Math.sin(VSD*R);p.dls=dlsAt(p.md)});
+const TD=P[P.length-1].md;
+function at(md){md=Math.max(0,Math.min(TD,md));let lo=0,hi=P.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(P[m].md<=md)lo=m;else hi=m}
+const a=P[lo],b=P[hi],u=b.md>a.md?(md-a.md)/(b.md-a.md):0,l=(x,y)=>x+(y-x)*u,da=((b.azi-a.azi+540)%360)-180;
+return{md,tvd:l(a.tvd,b.tvd),ns:l(a.ns,b.ns),ew:l(a.ew,b.ew),inc:l(a.inc,b.inc),azi:(a.azi+da*u+360)%360,dls:dlsAt(md),vs:l(a.vs,b.vs)}}
+const W3=p=>new THREE.Vector3(p.ew,-p.tvd,-p.ns);
+const KEY=[D.kop>0?["KOP",D.kop]:null,D.eob!=null?["Heel",D.eob]:null,["TD",TD]].filter(Boolean);
+const ANN=D.ann;
+
+// header
+const heel=D.eob!=null?at(D.eob):null,toe=at(TD),maxT=P.reduce((a,p)=>p.tvd>a.tvd?p:a);
+const maxD=D.dl.reduce((a,x)=>!a||x[2]>a[2]?x:a,null);
+function head(){
+  if(heel){const dz=heel.tvd-toe.tvd;$("ttl").textContent=`Lateral runs ${f(TD-heel.md,0)} ${uu()} heel to toe and finishes ${f(Math.abs(dz),0)} ${uu()} ${dz>=0?"shallower":"deeper"} than the heel`}
+  else $("ttl").textContent=`Well reaches ${Math.max(...P.map(p=>p.inc)).toFixed(1)}° and ${f(TD,0)} ${uu()} MD`;
+  $("meta").textContent=[D.uwi&&`UWI ${D.uwi}`,D.company,D.prov,`VS direction ${VSD.toFixed(1)}°`].filter(Boolean).join(" · ");
+  const s=[[f(TD,0)+" "+uu(),"total depth (MD)"+(TD>D.surveyTD+1?", tally":"")],[f(maxT.tvd,1)+" "+uu(),"deepest TVD, at "+f(maxT.md,0)+" MD"]];
+  if(heel)s.push([f(Math.abs(heel.tvd-toe.tvd),1)+" "+uu()+(heel.tvd>=toe.tvd?" up":" down"),"toe vs heel TVD"]);
+  if(maxD)s.push([maxD[2].toFixed(2)+"°/30 m","max dogleg, at "+f(maxD[0],0)+" MD"]);
+  s.push([f(Math.hypot(toe.ns,toe.ew),0)+" "+uu(),"toe from wellhead, plan"]);
+  $("stats").innerHTML=s.map(x=>`<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join("");
+  $("src").textContent=`Survey: ${D.files.survey||"directional survey"}, ${D.nSurvey} stations${D.hasAz?"":" (no azimuth: drawn in one plane)"}, positions by minimum curvature${TD>D.surveyTD+1?`; drawn straight on past the last station (${f(D.surveyTD,0)} ${uu()}) to the bottom of the tally`:""}. Markers, crossovers and tools: ${D.files.tally||"no tally loaded"}${D.pups?" (no flag joints, so pup joints under 8 m are used as markers)":""}. Plugs: ${D.files.perf||"no program loaded"}. Doglegs from stations at least 5 m apart.`;
+}
+
+// three
+const vp=$("vp"),lab=$("labels");let ren;
+try{ren=new THREE.WebGLRenderer({antialias:true});ren.setPixelRatio(Math.min(2,devicePixelRatio));vp.prepend(ren.domElement)}catch(e){vp.insertAdjacentHTML("beforeend",'<p style="color:#fff;padding:60px 20px">This computer could not start 3D graphics. The plan view and profile below still work.</p>')}
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,5,200000);
+scene.add(new THREE.HemisphereLight(0xffffff,0x332622,0.95));const dlt=new THREE.DirectionalLight(0xffffff,0.7);dlt.position.set(1,2,1.5);scene.add(dlt);
+const bb=new THREE.Box3();P.forEach(p=>bb.expandByPoint(W3(p)));bb.expandByPoint(new THREE.Vector3(0,0,0));
+const C=bb.getCenter(new THREE.Vector3()),SZ=bb.getSize(new THREE.Vector3()),DIAG=SZ.length();
+const GS=DIAG>12000?1000:500;
+{const g=Math.ceil(Math.max(SZ.x,SZ.z)/GS+2)*GS,gr=new THREE.GridHelper(g,g/GS,0x6a5850,0x3a2f2b);gr.position.set(C.x,0,C.z);scene.add(gr);
+const pl=new THREE.Mesh(new THREE.PlaneGeometry(g,g),new THREE.MeshBasicMaterial({color:0x2a201c,transparent:true,opacity:.45,side:THREE.DoubleSide,depthWrite:false}));pl.rotation.x=-Math.PI/2;pl.position.set(C.x,-1,C.z);scene.add(pl);
+const sh=new THREE.Line(new THREE.BufferGeometry().setFromPoints(P.map(p=>new THREE.Vector3(p.ew,0.5,-p.ns))),new THREE.LineDashedMaterial({color:0x8d7b72,dashSize:60,gapSize:40}));sh.computeLineDistances();scene.add(sh);
+const pad=new THREE.Mesh(new THREE.BoxGeometry(90,6,90),new THREE.MeshStandardMaterial({color:0xcfc6c1}));pad.position.y=3;scene.add(pad);}
+const LB=[];
+function mkLab(cls,html,pos,avoid=true){const el=document.createElement("div");el.className="lab "+cls;el.innerHTML=html;lab.appendChild(el);const o={el,pos,avoid,w:0};LB.push(o);return o}
+{const rx=-Math.max(450,SZ.x*0.06),deep=Math.ceil(maxT.tvd/GS)*GS,pts=[new THREE.Vector3(rx,0,0),new THREE.Vector3(rx,-deep,0)];
+for(let d=GS;d<=deep;d+=GS)pts.push(new THREE.Vector3(rx,-d,0),new THREE.Vector3(rx-60,-d,0));
+scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(pts),new THREE.LineBasicMaterial({color:0x7a6a62})));
+for(let d=GS;d<=deep;d+=GS){const o=mkLab("r","",new THREE.Vector3(rx-60,-d,0),false);o.d=d}}
+mkLab("k","Wellhead",new THREE.Vector3(0,40,0));
+KEY.forEach(k=>{const p=at(k[1]);const o=mkLab("k","",W3(p));o.key=k;const s=new THREE.Mesh(new THREE.SphereGeometry(18,16,12),new THREE.MeshStandardMaterial({color:0xe8e0dc}));s.position.copy(W3(p));scene.add(s)});
+class WellCurve extends THREE.Curve{getPoint(t,o=new THREE.Vector3()){const p=at(t*TD);return o.set(p.ew,-p.tvd,-p.ns)}}
+WellCurve.prototype.getPointAt=WellCurve.prototype.getPoint;WellCurve.prototype.getTangentAt=WellCurve.prototype.getTangent;
+const SEG=Math.min(3000,Math.max(800,Math.round(TD/4))),RAD=10,curve=new WellCurve(),tgeo=new THREE.TubeGeometry(curve,SEG,14,RAD,false);
+const tube=new THREE.Mesh(tgeo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.55,metalness:.1}));scene.add(tube);
+const STOPS={inc:[[0,"#8f9ea4"],[30,"#7fb3a8"],[60,"#e8a33d"],[90,"#3fb6bf"],[95,"#2b8fd6"]],dls:[[0,"#3fb6bf"],[2,"#9ad1a0"],[4,"#e8a33d"],[6,"#f0628f"]]};
+function ramp(v,st){if(v<=st[0][0])return new THREE.Color(st[0][1]);for(let i=1;i<st.length;i++)if(v<=st[i][0]){const u=(v-st[i-1][0])/(st[i][0]-st[i-1][0]);return new THREE.Color(st[i-1][1]).lerp(new THREE.Color(st[i][1]),u)}return new THREE.Color(st[st.length-1][1])}
+const WC=new THREE.Color(D.col.bg),RED=new THREE.Color("#e0102f");
+function paint(){const n=tgeo.attributes.position.count,col=new Float32Array(n*3);
+for(let i=0;i<=SEG;i++){const p=at(i/SEG*TD),c=CM==="well"?(p.dls>0&&Math.round(p.dls*10)/10>=D.limit?RED:WC):ramp(CM==="inc"?p.inc:p.dls,STOPS[CM]);for(let j=0;j<=RAD;j++){const k=(i*(RAD+1)+j)*3;col[k]=c.r;col[k+1]=c.g;col[k+2]=c.b}}
+tgeo.setAttribute("color",new THREE.BufferAttribute(col,3));tube.material.needsUpdate=true;
+if(CM==="well"){$("lgT").textContent=`${D.col.name} well`;$("lgBar").style.background=`linear-gradient(90deg,${D.col.bg} 0 70%,#e0102f 70% 100%)`;$("lgS").innerHTML=`<span></span><span>red = dogleg ≥ ${D.limit.toFixed(1)}°/30 m</span>`}
+else{const st=STOPS[CM];$("lgT").textContent=CM==="inc"?"Inclination":"Dogleg severity";$("lgBar").style.background=`linear-gradient(90deg,${st.map(s=>s[1]).join(",")})`;
+$("lgS").innerHTML=CM==="inc"?"<span>0°</span><span>45°</span><span>90°+</span>":"<span>0</span><span>3</span><span>6°/30 m+</span>"}dirty=1}
+const AG=new THREE.Group(),PG=new THREE.Group();scene.add(AG);scene.add(PG);
+const MAT={m:new THREE.MeshStandardMaterial({color:0xf0628f}),xo:new THREE.MeshStandardMaterial({color:0xf2c14e}),tool:new THREE.MeshStandardMaterial({color:0xc49bf2}),p:new THREE.MeshStandardMaterial({color:0xffffff})};
+const SHOW={labels:true,plugs:true,pnum:false};
+function build3D(){AG.clear();PG.clear();for(let i=LB.length-1;i>=0;i--)if(LB[i].ann||LB[i].plug){LB[i].el.remove();LB.splice(i,1)}
+ANN.forEach(a=>{const p=at(a.md),pos=W3(p),tan=curve.getTangent(Math.min(1,a.md/TD)).normalize();
+const g=a.t==="xo"?new THREE.CylinderGeometry(30,30,70,24):a.t==="tool"?new THREE.CylinderGeometry(22,22,28,20):new THREE.CylinderGeometry(24,24,Math.max(36,a.len||0),24),m=new THREE.Mesh(g,MAT[a.t]);
+m.position.copy(a.t==="m"&&a.len?W3(at(a.md+a.len/2)):pos);m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),tan);AG.add(m);
+if(SHOW.labels){const o=mkLab(a.t,"",pos);o.ann=a}});
+if(SHOW.plugs){const every=D.plugs.length>60?10:5;
+D.plugs.forEach((s,i)=>{const p=at(s.md),tan=curve.getTangent(Math.min(1,s.md/TD)).normalize(),m=new THREE.Mesh(new THREE.CylinderGeometry(19,19,5,20),MAT.p);m.position.copy(W3(p));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),tan);PG.add(m);
+if(SHOW.pnum&&(s.n%every===0||i===0||i===D.plugs.length-1)){const o=mkLab("p","",W3(p));o.plug=s}})}
+relabel();dirty=1}
+function relabel(){LB.forEach(o=>{if(o.ann)o.el.innerHTML=`${esc(o.ann.n)}<small>${f(o.ann.md,2)} ${uu()}</small>`;else if(o.plug)o.el.textContent=`Stage ${o.plug.n}`;else if(o.key)o.el.innerHTML=`${o.key[0]}<small>${f(o.key[1],0)} ${uu()}</small>`;else if(o.d)o.el.textContent=f(o.d,0)+" "+uu();o.w=0});dirty=1}
+const probe=new THREE.Mesh(new THREE.SphereGeometry(22,16,12),new THREE.MeshBasicMaterial({color:0xffffff}));probe.visible=false;scene.add(probe);
+
+// camera
+const O={t:C.clone(),r:DIAG*1.05,th:Math.PI-(VSD+125)*R,ph:1.12};let dirty=1,anim=null;
+const RM=matchMedia("(prefers-reduced-motion: reduce)").matches;
+function camSet(){const s=Math.sin(O.ph);cam.position.set(O.t.x+O.r*s*Math.sin(O.th),O.t.y+O.r*Math.cos(O.ph),O.t.z+O.r*s*Math.cos(O.th));cam.lookAt(O.t)}
+function fly(to,dur=700){const fr={t:O.t.clone(),r:O.r,th:O.th,ph:O.ph};let dth=((to.th??O.th)-fr.th)%(2*Math.PI);if(dth>Math.PI)dth-=2*Math.PI;if(dth<-Math.PI)dth+=2*Math.PI;
+const go={t:to.t||O.t.clone(),r:to.r||O.r,th:fr.th+dth,ph:to.ph??O.ph};if(RM)dur=1;anim={fr,go,s:performance.now(),dur}}
+function step(now){const u=Math.min(1,(now-anim.s)/anim.dur),e=u<.5?2*u*u:1-(-2*u+2)**2/2;O.t.lerpVectors(anim.fr.t,anim.go.t,e);O.r=anim.fr.r+(anim.go.r-anim.fr.r)*e;O.th=anim.fr.th+(anim.go.th-anim.fr.th)*e;O.ph=anim.fr.ph+(anim.go.ph-anim.fr.ph)*e;if(u>=1)anim=null;dirty=1}
+const VIEWS={iso:()=>({t:C.clone(),r:DIAG*1.05,th:Math.PI-(VSD+125)*R,ph:1.12}),fit:()=>({t:C.clone(),r:DIAG*1.05}),top:()=>({t:C.clone(),r:DIAG*1.25,th:0,ph:0.01}),side:()=>({t:C.clone(),r:DIAG*1.0,th:Math.PI-(VSD+90)*R,ph:Math.PI/2}),
+lat:()=>{if(!heel)return VIEWS.side();const h=W3(heel),t=W3(toe);return{t:h.clone().lerp(t,.5),r:Math.max(800,h.distanceTo(t)*0.95),th:Math.PI-(VSD+90)*R,ph:1.35}}};
+if(!heel)document.querySelector('.tb[data-v=lat]').remove();
+document.querySelectorAll(".tb").forEach(b=>b.onclick=()=>{document.querySelectorAll(".tb").forEach(x=>x.setAttribute("aria-pressed",x===b&&b.dataset.v!=="fit"));fly(VIEWS[b.dataset.v]())});
+const cvs=ren?ren.domElement:null,ptr=new Map();let down=null,moved=0,pinch=0;
+if(cvs){
+cvs.addEventListener("pointerdown",e=>{cvs.setPointerCapture(e.pointerId);ptr.set(e.pointerId,{x:e.clientX,y:e.clientY});down={b:e.button,sh:e.shiftKey};moved=0;pinch=0;anim=null;cvs.style.cursor="grabbing"});
+cvs.addEventListener("pointermove",e=>{const p=ptr.get(e.pointerId);if(!p)return;const dx=e.clientX-p.x,dy=e.clientY-p.y;p.x=e.clientX;p.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);
+if(ptr.size===2){const [a,b]=[...ptr.values()],d=Math.hypot(a.x-b.x,a.y-b.y);if(pinch)O.r=Math.max(150,Math.min(DIAG*4,O.r*pinch/d));pinch=d;pan(dx/2,dy/2)}
+else if(down.b===2||down.sh)pan(dx,dy);else{O.th-=dx*.006;O.ph=Math.max(.01,Math.min(Math.PI-.01,O.ph-dy*.006))}dirty=1});
+const up=e=>{ptr.delete(e.pointerId);pinch=0;cvs.style.cursor="grab";if(!ptr.size&&moved<6&&e.type==="pointerup")pick(e)};
+cvs.addEventListener("pointerup",up);cvs.addEventListener("pointercancel",up);cvs.addEventListener("contextmenu",e=>e.preventDefault());
+cvs.addEventListener("wheel",e=>{e.preventDefault();O.r=Math.max(150,Math.min(DIAG*4,O.r*Math.exp(e.deltaY*.0012)));dirty=1},{passive:false});}
+function pan(dx,dy){cam.updateMatrix();const k=O.r*.0011,rx=new THREE.Vector3().setFromMatrixColumn(cam.matrix,0),uy=new THREE.Vector3().setFromMatrixColumn(cam.matrix,1);O.t.addScaledVector(rx,-dx*k).addScaledVector(uy,dy*k)}
+const rc=new THREE.Raycaster();
+function pick(e){const r=cvs.getBoundingClientRect(),v=new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1);rc.setFromCamera(v,cam);
+const hit=rc.intersectObjects([tube,...AG.children,...PG.children])[0];if(!hit){probe.visible=false;$("ro").style.display="none";dirty=1;return}
+let best=0,bd=Infinity;P.forEach((p,i)=>{const d=W3(p).distanceToSquared(hit.point);if(d<bd){bd=d;best=i}});
+let a=Math.max(0,best-1),b=Math.min(P.length-1,best+1),lo=P[a].md,hi=P[b].md;for(let k=0;k<30;k++){const m1=lo+(hi-lo)/3,m2=hi-(hi-lo)/3;if(W3(at(m1)).distanceToSquared(hit.point)<W3(at(m2)).distanceToSquared(hit.point))hi=m2;else lo=m1}
+show(at((lo+hi)/2),"Clicked point")}
+function nearBy(md){const out=[];ANN.forEach(a=>{if(md>=a.md-4&&md<=a.md+(a.len||0)+4)out.push(a.n)});
+const pl=D.plugs.reduce((a,b)=>!a||Math.abs(b.md-md)<Math.abs(a.md-md)?b:a,null);if(pl&&Math.abs(pl.md-md)<15)out.push(`Stage ${pl.n} plug ${f(pl.md,1)} ${uu()}`);return out}
+function show(p,title){probe.position.copy(W3(p));probe.visible=true;const ro=$("ro");ro.style.display="block";const nb=nearBy(p.md);
+ro.innerHTML=`<b>${esc(title)}</b>MD ${f(p.md)} ${uu()} · TVD ${f(p.tvd)} ${uu()}<br>Inc ${p.inc.toFixed(2)}°${D.hasAz?` · Azi ${p.azi.toFixed(2)}°`:""} · ${f(TD-p.md,0)} ${uu()} above TD${p.md>D.surveyTD+0.5?" · past survey TD":""}${nb.length?`<br>Near: ${esc(nb.join(" · "))}`:""}`;dirty=1}
+
+// labels
+const tv=new THREE.Vector3();
+function placeLabels(){const w=vp.clientWidth,h=vp.clientHeight,list=[];
+LB.forEach(o=>{tv.copy(o.pos).project(cam);if(tv.z>1||tv.x<-1.2||tv.x>1.2||tv.y<-1.2||tv.y>1.2){o.el.style.display="none";return}o.el.style.display="";o.x=(tv.x+1)/2*w;o.y=(1-tv.y)/2*h;if(!o.w)o.w=o.el.offsetWidth+12;list.push(o)});
+const placed=[];list.sort((a,b)=>b.y-a.y).forEach(o=>{let ly=o.y;if(o.avoid){let hit=true,n=0;while(hit&&n<40){hit=false;for(const q of placed)if(Math.abs(q.ly-ly)<21&&o.x<q.x+q.w&&q.x<o.x+o.w){ly=q.ly-21;hit=true}n++}placed.push({x:o.x,w:o.w,ly})}
+o.el.style.transform=`translate(${o.x.toFixed(1)}px,${ly.toFixed(1)}px)`;let st=o.el.querySelector(".st");if(ly<o.y-1&&o.avoid){if(!st){st=document.createElement("i");st.className="st";o.el.appendChild(st)}st.style.height=(o.y-ly)+"px"}else if(st)st.remove()})}
+function size(){if(!ren)return;const w=vp.clientWidth,h=vp.clientHeight;ren.setSize(w,h,false);cam.aspect=w/h;cam.updateProjectionMatrix();dirty=1}
+new ResizeObserver(size).observe(vp);
+function loop(now){requestAnimationFrame(loop);if(anim)step(now);if(!dirty||!ren)return;dirty=0;camSet();ren.render(scene,cam);placeLabels()}
+
+// table (from the files; Go flies to it)
+const TC={m:"var(--cl)",xo:"var(--xo)",tool:"var(--tool)"};
+const tb=$("tb");
+function table(){tb.innerHTML=ANN.map((a,i)=>{const p=at(a.md);return`<tr data-i="${i}"><td><span class="ty" style="background:${TC[a.t]}"></span>${esc(a.n)}</td><td class="num">${f(a.md,2)}</td><td class="num">${f(p.tvd)}</td><td class="num">${p.inc.toFixed(1)}°</td><td><button class="ic" data-a="go" aria-label="Show on well">Go</button></td></tr>`}).join("")||`<tr><td colspan="5" class="note" style="padding:14px 4px">No markers, crossovers or tools. Load the casing tally in the app.</td></tr>`;
+$("thMD").textContent=`MD (${uu()})`;$("thTVD").textContent=`TVD (${uu()})`;
+const pl=(n,w)=>`${n} ${w}${n===1?"":"s"}`;$("cnt").textContent=[pl(ANN.filter(a=>a.t==="m").length,"marker"),pl(ANN.filter(a=>a.t==="xo").length,"crossover"),pl(ANN.filter(a=>a.t==="tool").length,"tool"),pl(D.plugs.length,"plug")].join(" · ")}
+tb.addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;const a=ANN[+b.closest("tr").dataset.i];const p=at(a.md);fly({t:W3(p),r:Math.min(O.r,1400)});show(p,a.n)});
+$("uSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;U=b.dataset.u;$("uSeg").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));head();table();relabel();draw2D();$("ro").style.display="none";probe.visible=false};
+$("cSeg").onclick=e=>{const b=e.target.closest("button");if(!b)return;CM=b.dataset.c;$("cSeg").querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));paint()};
+document.querySelectorAll("[data-show]").forEach(c=>c.onchange=()=>{SHOW[c.dataset.show]=c.checked;build3D();draw2D()});
+
+// 2D
+function draw2D(){drawPlan();drawProf()}
+function nice(span,n){const r=span/n,p=10**Math.floor(Math.log10(r)),m=r/p;return(m<1.5?1:m<3.5?2:m<7.5?5:10)*p}
+function drawPlan(){const s=$("plan"),W=s.clientWidth,H=s.clientHeight;if(!W)return;const pd=W<520?22:36;
+const xs=P.map(p=>p.ew),ys=P.map(p=>p.ns);let x0=Math.min(0,...xs),x1=Math.max(0,...xs),y0=Math.min(0,...ys),y1=Math.max(0,...ys);
+if(x1-x0<50){x0-=100;x1+=100}if(y1-y0<50){y0-=100;y1+=100}
+const k=Math.min((W-2*pd)/(x1-x0),(H-2*pd)/(y1-y0)),ox=(W-(x1-x0)*k)/2,oy=(H-(y1-y0)*k)/2,X=e=>ox+(e-x0)*k,Y=n=>H-oy-(n-y0)*k;
+const path=P.map(p=>X(p.ew).toFixed(1)+","+Y(p.ns).toFixed(1)).join(" ");
+let g="";const step=nice(Math.max(x1-x0,y1-y0),8);for(let e=Math.ceil(x0/step)*step;e<=x1;e+=step)g+=`<line x1="${X(e)}" x2="${X(e)}" y1="0" y2="${H}" stroke="var(--line)"/>`;for(let n=Math.ceil(y0/step)*step;n<=y1;n+=step)g+=`<line y1="${Y(n)}" y2="${Y(n)}" x1="0" x2="${W}" stroke="var(--line)"/>`;
+g+=`<polyline fill="none" stroke="#1a1817" stroke-opacity=".35" stroke-width="6" points="${path}"/><polyline fill="none" stroke="${D.col.bg}" stroke-width="3.5" points="${path}"/>`;
+g+=`<rect x="${X(0)-5}" y="${Y(0)-5}" width="10" height="10" fill="var(--ink)"/><text class="lt" x="${X(0)+9}" y="${Y(0)-8}">Wellhead</text>`;
+const pts=[];KEY.filter(kk=>kk[0]!=="KOP").forEach(kk=>{const p=at(kk[1]);pts.push({x:X(p.ew),y:Y(p.ns),t:kk[0],c:"var(--ink)",k:1})});
+ANN.filter(a=>a.t!=="tool").forEach(a=>{const p=at(a.md);pts.push({x:X(p.ew),y:Y(p.ns),t:a.n,c:TC[a.t]})});
+const pl=[];pts.sort((a,b)=>a.y-b.y).forEach(o=>{let ly=o.y-8;const w=o.t.length*6.6;for(const q of pl)if(Math.abs(q.y-ly)<15&&o.x<q.x+q.w&&q.x<o.x+w)ly=q.y+15;pl.push({x:o.x,y:ly,w});
+g+=`<circle cx="${o.x}" cy="${o.y}" r="${o.k?4:5.5}" fill="${o.c}" stroke="var(--panel)" stroke-width="1.5"/>`;if(W>=420||!o.k)g+=`<text class="lt" x="${Math.min(o.x+9,W-w-4)}" y="${ly}">${esc(o.t)}</text>`});
+const sb=nice((W-2*pd)/k,4);g+=`<line x1="${pd}" x2="${pd+sb*k}" y1="${H-14}" y2="${H-14}" stroke="var(--ink)" stroke-width="2"/><text x="${pd}" y="${H-20}">${f(sb,0)} ${uu()}</text>`;
+g+=`<path d="M${W-24} ${pd+18}l-7 6h14z" fill="var(--ink)"/><line x1="${W-24}" x2="${W-24}" y1="${pd+22}" y2="${pd+40}" stroke="var(--ink)" stroke-width="2"/><text class="lt" x="${W-28}" y="${pd+12}">N</text>`;
+s.innerHTML=g}
+function drawProf(){const s=$("prof"),W=s.clientWidth,H=s.clientHeight;if(!W)return;const narrow=W<520,l=narrow?44:62,r=14,t=narrow?40:58,b=30;
+const m0=heel?Math.max(D.kop||0,heel.md-250):Math.max(0,D.kop||0),lat=P.filter(p=>p.md>=m0);if(lat.length<2){s.innerHTML="";return}
+let v0=Math.min(...lat.map(p=>p.tvd)),v1=Math.max(...lat.map(p=>p.tvd));const padv=Math.max(4,(v1-v0)*0.06);v0-=padv;v1+=padv;
+const X=m=>l+(m-m0)/(TD-m0)*(W-l-r),Y=v=>t+(v-v0)/(v1-v0)*(H-t-b);let g="";
+const dv=nice(L(v1-v0),5);for(let v=Math.ceil(L(v0)/dv)*dv;v<=L(v1);v+=dv){const y=Y(U==="ft"?v/FT:v);g+=`<line x1="${l}" x2="${W-r}" y1="${y}" y2="${y}" stroke="var(--line)"/><text x="${l-6}" y="${y+4}" text-anchor="end">${v.toLocaleString()}</text>`}
+const dm=nice(L(TD-m0),narrow?3:6);for(let m=Math.ceil(L(m0)/dm)*dm;m<=L(TD);m+=dm){const x=X(U==="ft"?m/FT:m);if(x>W-r-70)continue;g+=`<text x="${x}" y="${H-10}" text-anchor="middle">${m.toLocaleString()}</text>`}
+g+=`<text x="${l}" y="14">TVD (${uu()}), deeper is lower</text><text x="${W-r}" y="${H-10}" text-anchor="end" class="lt">MD (${uu()})</text>`;
+if(SHOW.plugs)D.plugs.forEach(p=>{if(p.md<m0)return;const x=X(p.md);g+=`<line x1="${x}" x2="${x}" y1="${H-b-6}" y2="${H-b}" stroke="var(--mute)"/>`});
+const an=ANN.filter(a=>a.t!=="tool"&&a.md>=m0).sort((a,b)=>a.md-b.md);let last=-1e9,row=0;
+an.forEach(a=>{const x=X(a.md),p=at(a.md);row=x-last<(narrow?60:110)?1-row:0;last=x;const c=TC[a.t];
+g+=`<line x1="${x}" x2="${x}" y1="${t-4-row*14}" y2="${Y(p.tvd)}" stroke="${c}" stroke-dasharray="3 3"/><circle cx="${x}" cy="${Y(p.tvd)}" r="4.5" fill="${c}"/><text class="lt" x="${x}" y="${t-8-row*14}" text-anchor="middle">${esc(narrow?a.n.replace(/^Marker\s*/i,"M"):a.n)}</text>`});
+const lp=lat.map(p=>X(p.md).toFixed(1)+","+Y(p.tvd).toFixed(1)).join(" ");
+g+=`<polyline fill="none" stroke="#1a1817" stroke-opacity=".35" stroke-width="5" points="${lp}"/><polyline fill="none" stroke="${D.col.bg}" stroke-width="2.8" points="${lp}"/>`;
+[heel?["Heel",heel.md]:null,["TD",TD]].filter(Boolean).forEach(k=>{const p=at(k[1]);g+=`<circle cx="${X(k[1])}" cy="${Y(p.tvd)}" r="4" fill="var(--ink)"/><text class="lt" x="${X(k[1])+(k[0]==="TD"?-6:6)}" y="${Y(p.tvd)+16}" text-anchor="${k[0]==="TD"?"end":"start"}">${k[0]}</text>`});
+s.innerHTML=g;const ex=((H-t-b)/(v1-v0))/((W-l-r)/(TD-m0));$("exag").textContent=`From ${f(m0,0)} ${uu()} MD to TD${SHOW.plugs&&D.plugs.length?", plugs ticked along the bottom":""}. Depth is stretched about ${Math.max(1,Math.round(ex))}× so the ups and downs show.`}
+const ro2=new ResizeObserver(draw2D);ro2.observe($("plan"));ro2.observe($("prof"));
+
+head();table();paint();build3D();draw2D();size();requestAnimationFrame(loop);
 }
 
 function html(d){
-  const g=d.geo;
-  const D={
-    st:g.st.map(s=>[+s.md.toFixed(2),+s.inc.toFixed(3),s.az==null?null:+s.az.toFixed(3),+s.tvd.toFixed(3),+s.n.toFixed(3),+s.e.toFixed(3)]),
-    hasAz:g.hasAz,kop:g.sec.kop,eob:g.sec.eob,col:d.colour,
-    dl:g.dl.filter(x=>x.flag).map(x=>[x.top,x.bot]),
-    markers:(d.markers||[]).map(m=>({top:m.top,bot:m.bot})),
-    xos:(d.xos||[]).map(x=>({top:x.top})),
-    tools:(d.tools||[]).filter(t=>t.top>=30).map(t=>({top:t.top,label:t.label})),
-    plugs:[...d.plugs].sort((a,b)=>a.n-b.n),
-    extra:[...(d.plugs||[]).map(p=>p.md),...(d.tools||[]).map(t=>t.bot||t.top),...(d.xos||[]).map(x=>x.top),...(d.markers||[]).map(m=>m.bot),d.tally&&d.tally.td||0],
-    hint:`Drag to turn · wheel or pinch to zoom · right-drag or two fingers to pan · point at the well for depths${g.hasAz?'':' · <b>no azimuth in this survey: the well is drawn in one plane</b>'}`
-  };
-  const t=`${d.name||'Well'} 3D`;
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(t)}</title>
-<style>html,body{margin:0;height:100%;font-family:Arial,Helvetica,sans-serif;color:#1d1d1f;background:#fff}body{display:flex;flex-direction:column}
-.top{display:flex;align-items:center;gap:14px;padding:8px 14px;background:${d.colour.bg};color:${d.colour.fg};border-bottom:1px solid #333;flex-wrap:wrap}
-.top h1{font-size:22px;margin:0}.top .u{font-size:13px;opacity:.9}
-.bar{display:flex;gap:6px;align-items:center;padding:6px 12px;border-bottom:1px solid #ddd;flex-wrap:wrap;font-size:13px;background:#f7f7f8}
-.bar button{font-size:13px;padding:5px 11px;border:1px solid #bbb;border-radius:5px;background:#fff;cursor:pointer}.bar button:hover{background:#eef}
-.bar label{display:flex;align-items:center;gap:3px;margin-left:4px}.sep{width:1px;height:20px;background:#ccc;margin:0 6px}
-#c{flex:1;width:100%;min-height:0;touch-action:none;cursor:grab;display:block}#c:active{cursor:grabbing}
-#info{padding:7px 12px;border-top:1px solid #ddd;font-size:13px;min-height:18px;background:#f7f7f8}
-.key{position:absolute;right:12px;bottom:46px;background:rgba(255,255,255,.92);border:1px solid #ddd;border-radius:6px;padding:6px 9px;font-size:12px;line-height:1.6}
-.key i{display:inline-block;width:18px;height:5px;vertical-align:middle;margin-right:5px;border-radius:2px}.key b{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle;margin:0 9px 0 4px}</style></head>
-<body><div class="top"><h1>${esc(d.name||'Well')}</h1><span class="u">${esc([d.uwi,d.company].filter(Boolean).join(' · '))}</span></div>
-<div class="bar"><button data-view="v3d">3D</button><button data-view="plan">Plan (top)</button><button data-view="side">Side</button><span class="sep"></span>
-<label><input type="checkbox" data-show="markers" checked>Markers</label><label><input type="checkbox" data-show="xo" checked>Crossovers</label><label><input type="checkbox" data-show="plugs" checked>Plugs</label><label><input type="checkbox" data-show="tools" checked>Tools</label><label><input type="checkbox" data-show="dl" checked>Doglegs</label><label><input type="checkbox" data-show="labels" checked>Labels</label>
-<span class="sep"></span><label title="Exaggerates how far the lateral rises and drops below the landing point">Stretch lateral TVD <input type="range" id="ex" min="1" max="20" step="1" value="1"><span id="exv">×1</span></label></div>
-<canvas id="c"></canvas><div id="info"></div>
-<div class="key"><div><i style="background:${d.colour.bg};outline:1px solid #333"></i>Well</div><div><i style="background:#2563eb"></i>Marker joint</div><div><i style="background:#d0021b"></i>Dogleg ≥ ${g.limit.toFixed(1)}°/30 m</div><div><b style="background:#ea580c"></b>Crossover</div><div><b style="background:#fff;border:1px solid #333"></b>Plug (stage no.)</div><div><b style="background:#6b21a8"></b>Tool</div></div>
-<script>(${runtime.toString()})(${JSON.stringify(D)});</script></body></html>`;
+  const g=d.geo,st=g.st,last=st[st.length-1];
+  const tdDraw=Math.max(last.md,d.tally&&d.tally.td||0,...d.plugs.map(p=>p.md),...(d.tools||[]).map(t=>t.bot||t.top),...(d.xos||[]).map(x=>x.bot||x.top),...(d.markers||[]).map(m=>m.bot));
+  const rows=st.map(s=>[+s.md.toFixed(2),+s.inc.toFixed(3),s.az==null?null:+s.az.toFixed(3),+s.tvd.toFixed(3),+s.n.toFixed(3),+s.e.toFixed(3)]);
+  if(tdDraw>last.md+0.5){   // carry straight on past the last survey station (tally / plugs deeper than the survey)
+    const dd=tdDraw-last.md,i=last.inc*Math.PI/180,a=(last.az||0)*Math.PI/180;
+    rows.push([+tdDraw.toFixed(2),+last.inc.toFixed(3),last.az==null?null:+last.az.toFixed(3),+(last.tvd+dd*Math.cos(i)).toFixed(3),+(last.n+dd*Math.sin(i)*Math.cos(a)).toFixed(3),+(last.e+dd*Math.sin(i)*Math.sin(a)).toFixed(3)]);
+  }
+  const vsd=(Math.atan2(last.e,last.n)*180/Math.PI+360)%360;
+  const xoName=x=>{if(x.src==='program')return 'X/O (program)';const s=String(x.desc||'').replace(/^\s*(crossover|x\s*\/?\s*o)\b\s*/i,'').trim();return s&&s.length<26?`X/O ${s}`:'X/O'};
+  const ann=[
+    ...(d.markers||[]).map((m,i)=>({t:'m',n:`Marker ${i+1}`,md:m.top,len:+(m.bot-m.top).toFixed(2)})),
+    ...(d.xos||[]).map(x=>({t:'xo',n:xoName(x),md:x.top})),
+    ...(d.tools||[]).filter(t=>t.top>=30).map(t=>({t:'tool',n:t.label,md:t.top}))
+  ].sort((a,b)=>a.md-b.md);
+  const D={st:rows,surveyTD:last.md,nSurvey:(d.survey&&d.survey.n)||st.length,hasAz:g.hasAz,kop:g.sec.kop,eob:g.sec.eob,vsd:+vsd.toFixed(2),
+    dl:g.dl.map(x=>[x.top,x.bot,+x.dls.toFixed(3)]),limit:g.limit,col:d.colour,ann,plugs:[...d.plugs].sort((a,b)=>a.md-b.md),
+    uwi:d.uwi,company:d.company,prov:d.province,files:d.files,pups:!!d.pups};
+  const json=JSON.stringify(D).replace(/</g,'\\u003c');
+  const lib=d.threeCode?`<script>${d.threeCode.replace(/<\/script/gi,'<\\/script')}</script>`:`<script src="${esc(d.threeUrl||'three.min.js')}"></script>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(`${d.name||'Well'} 3D`)}</title><style>${CSS}</style></head><body>
+<header class="band"><span class="chip" style="background:${d.colour.bg};color:${d.colour.fg}">${esc(d.name||'Well')}</span>
+<h1 id="ttl"></h1><p class="meta" id="meta"></p><div class="stats" id="stats"></div></header>
+<div class="main"><div id="vp"><div id="labels"></div>
+<div class="tools"><button class="tb" data-v="iso" aria-pressed="true">3D</button><button class="tb" data-v="top" aria-pressed="false">Plan view</button><button class="tb" data-v="side" aria-pressed="false">Section view</button><button class="tb" data-v="lat" aria-pressed="false">Lateral</button><button class="tb" data-v="fit" aria-pressed="false">Fit</button></div>
+<div id="hint">Drag to turn · right-drag or Shift-drag to move · scroll or pinch to zoom · click the well to read depth</div>
+<div id="ro"></div><div id="legend"><span id="lgT"></span><i id="lgBar"></i><span id="lgS" style="display:flex;justify-content:space-between;gap:8px"></span></div></div>
+<aside><div class="row"><div class="seg" id="uSeg"><button data-u="m" aria-pressed="true">Metres</button><button data-u="ft" aria-pressed="false">Feet</button></div>
+<div class="seg" id="cSeg"><button data-c="well" aria-pressed="true">Well colour</button><button data-c="inc" aria-pressed="false">Inclination</button><button data-c="dls" aria-pressed="false">Dogleg</button></div></div>
+<div class="row"><label><input type="checkbox" data-show="labels" checked>Labels</label><label><input type="checkbox" data-show="plugs" checked>Plugs</label><label><input type="checkbox" data-show="pnum">Stage numbers</label></div>
+<div><h2>Markers, crossovers and tools</h2><p class="note" id="cnt"></p></div>
+<div class="tw"><table><thead><tr><th>Name</th><th class="num" id="thMD">MD (m)</th><th class="num" id="thTVD">TVD</th><th class="num">Inc</th><th></th></tr></thead><tbody id="tb"></tbody></table></div></aside></div>
+<section class="band two"><div><h2>Plan view</h2><div class="fig"><svg id="plan" role="img" aria-label="Plan view of the well path"></svg></div></div>
+<div><h2>Lateral TVD profile</h2><div class="fig"><svg id="prof" role="img" aria-label="True vertical depth along the lateral"></svg></div><p class="note" id="exag"></p></div></section>
+<section class="band" style="padding-top:0"><p class="src" id="src"></p></section>
+${lib}
+<script>if(window.THREE){(${runtime.toString()})(${json})}else{document.getElementById('vp').insertAdjacentHTML('beforeend','<p style="color:#fff;padding:60px 20px">Couldn’t load the 3D library (three.min.js). Open the app once while online, then try again.</p>')}</script></body></html>`;
 }
-function open(d){const w=window.open('','_blank');if(!w)return false;w.document.open();w.document.write(html(d));w.document.close();return true}
-return {html,open};
+/* three.js (stored in the repo, kept by the offline cache) is read once and written into the page,
+   so the new tab never has to load a file of its own */
+let lib=null;
+function load(){if(!lib)lib=fetch('three.min.js').then(r=>{if(!r.ok)throw new Error('three.min.js '+r.status);return r.text()}).catch(e=>{lib=null;throw e});return lib}
+function open(d){
+  const w=window.open('','_blank');if(!w)return false;   // opened straight from the click, filled in a moment later
+  w.document.write('<!DOCTYPE html><title>3D view</title><p style="font:16px Arial,sans-serif;padding:30px">Loading the 3D view…</p>');
+  load().then(code=>{w.document.open();w.document.write(html({...d,threeCode:code}));w.document.close()})
+    .catch(()=>{w.document.body.innerHTML='<p style="font:16px Arial,sans-serif;padding:30px">Couldn’t load the 3D library (three.min.js). Open the app once while online, then try again.</p>'});
+  return true;
+}
+return {html,open,load};
 })();
