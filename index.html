@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 27.1 · 6 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 28 · 6 Dec 2026</p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
 <div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
@@ -241,9 +241,11 @@ function setGrid(g,src){
 const KW=/stage|stg|plug|perf|cluster|top|bottom|btm|depth|\bmd\b|mkb|interval/i;
 function roleOf(h){
   h=h.toLowerCase().trim();if(!h)return null;
-  if(/plug|\bbp\b/.test(h))return 'plug';
+  if(/^(?:bp|plug|bridge\s*plug)\s*\/\s*(?:stage|stg)\b|^(?:stage|stg)\s*\/\s*(?:bp|plug)\b/.test(h))return 'stage';   // one column numbering both, e.g. "BP/Stage #"
+  if(/plug|\bbp\b/.test(h)&&!/length/.test(h))return 'plug';                                 // "Stage Length (m) Plug to Plug" is a length, not a plug depth
   if(/cluster/.test(h)&&/depth|top|\bmd\b|mmd/.test(h))return 'perf';
-  if(/shots?\b|\bspf\b|charges/.test(h)&&!/depth|date|time/.test(h))return 'shots';
+  if(/shots?\b|\bspf\b|charges/.test(h)&&!/depth|date|time|\(m\)/.test(h)&&!/total\s*shots?\s*\(\s*stage\s*\)/.test(h))return 'shots';   // "(m)" = a distance; "Total Shots (Stage)" is the stage's total, not per perf
+  if(/cluster/.test(h)&&!/total|count|number|spacing|\bsp\b/.test(h))return 'perf';           // cluster columns headed only "Toe Cluster 1" … "Heel Cluster 7", with "Depth (mKB)" on the row instead
   if(/\btop\b/.test(h))return 'top';
   if(/\bbot|btm|\bbase\b/.test(h))return 'bot';
   if(/^(interval|int)\s*(#|no\.?)?$/.test(h))return 'stage';
@@ -379,14 +381,30 @@ $('grid').addEventListener('change',e=>{const c=e.target.dataset.c;if(c!=null){r
 function build(){
   const tb=$('tb').value,map=new Map(),used=new Set();shotsBy=new Map();
   const hasStageCol=roles.includes('stage');
-  let cur=null,seq=0,anyStage=false,pending=null;
+  let cur=null,seq=0,anyStage=false,pending=null,lastCols=null;
   const TOE=/toe\s*(port|sleeve)|hydraulic\s*stage/i;
   const get=n=>{if(!map.has(n))map.set(n,{n,plug:'',perfs:[]});return map.get(n)};
   // toe port depths given in a heading block ("Toe Port Top Depth (mMD) 5523.2") — the same depth in the table is the toe port, not a perf
   const toeD=new Set();if($('toe').value==='skip')grid.slice(0,Math.max(0,hdr)).forEach(r=>{if(TOE.test(r.join(' ')))r.forEach(c=>depths(c).forEach(d=>toeD.add(d)))});
+  const sCol=roles.indexOf('stage'),stageNo=r=>{const c=String(r[sCol]??'').trim();return /^\d{1,3}(\.0+)?$/.test(c)||/\b(stage|stg)\s*#?\s*\d/i.test(c)};
+  const rowDepth=r=>r.some((c,i)=>(roles[i]==='perf'||roles[i]==='plug'||roles[i]==='top'||roles[i]==='bot')&&depths(c).length);
+  /* Does this table carry a stage's depths on rows below its stage number (style 2, merged stage cells),
+     or only on the stage's own row? If only, a row with no stage number must not add depths — that is
+     how the tonnage/Hz totals printed under the table get read as perfs. */
+  let strictRows=false;
+  if(hasStageCol){
+    const sr=[];grid.forEach((r,i)=>{if(i>hdr&&stageNo(r))sr.push(i)});
+    if(sr.length>1)strictRows=!grid.some((r,i)=>i>sr[0]&&i<sr[sr.length-1]&&!stageNo(r)&&rowDepth(r));
+  }
+  let stop=false;
   grid.forEach((r,ri)=>{
-    if(ri<=hdr)return;
+    if(ri<=hdr||stop)return;
     const txt=r.join(' ');
+    const lbl=String(r.find(c=>String(c).trim())||'').trim();
+    if(strictRows&&!stageNo(r)&&rowDepth(r))return;   // below/outside the table (see strictRows above)
+    // totals under the table ("Tonnage total", "Hz (m)", "t/m"): nothing below is table data,
+    // and their figures can otherwise read as a depth in a cluster column
+    if(anyStage&&/^(tonnage|totals?|t\/m|sum)\b/i.test(lbl)&&!/shot|perf|cluster|plug|stage/i.test(lbl)&&!depths(txt).length){stop=true;return}
     let st=null,defer=false;
     if(hasStageCol){
       const sc=String(r[roles.indexOf('stage')]||'').trim();
@@ -404,18 +422,25 @@ function build(){
       else if(e&&e.length===1&&st0.shotEach==null)st0.shotEach=parseInt(e[0]);
     }
     const isPlug=PLUGRE.test(txt);
-    let plugV=[],perfV=[],top=null,bot=null,shots=null;
+    let plugV=[],perfV=[],top=null,bot=null,shots=null;const pcols=[];
     r.forEach((c,i)=>{
       if(roles[i]==='shots'){const n=nums(c)[0];if(n>0&&n<200)shots=n;return}
       const d=depths(c);if(!d.length)return;
       if(roles[i]==='plug')plugV.push(d[0]);
-      else if(roles[i]==='perf')perfV.push(...d);
+      else if(roles[i]==='perf'){perfV.push(...d);d.forEach(v=>pcols.push([i,v]))}
       else if(roles[i]==='top')top=d[0];
       else if(roles[i]==='bot')bot=d[0];
     });
     if(top==null&&bot==null&&perfV.length===2&&Math.abs(perfV[0]-perfV[1])<=3){const [a,c]=perfV;top=Math.min(a,c);bot=Math.max(a,c);perfV=[]}
     if(toeD.size&&!plugV.length)perfV=perfV.filter(d=>!toeD.has(d));
     if(top!=null||bot!=null){const v=top==null?bot:bot==null?top:tb==='top'?Math.min(top,bot):tb==='bot'?Math.max(top,bot):(top+bot)/2;perfV.push(r1(v))}
+    // shots per cluster written on their own row under the depths ("Total Shots" row of a stage block)
+    if(!plugV.length&&!perfV.length&&cur!=null&&lastCols&&/shot/i.test(lbl)&&!/size|diam/i.test(lbl)){
+      const s0=map.get(cur);let hit=0;
+      if(s0)r.forEach((c,i)=>{if(roles[i]!=='perf'||!lastCols.has(i))return;const n=+String(c).trim();
+        if(Number.isInteger(n)&&n>0&&n<=20){(s0.col=s0.col||{})[lastCols.get(i)]=n;hit++}});
+      if(hit){used.add(ri);return}
+    }
     if(!plugV.length&&!perfV.length)return;
     if(isPlug&&!plugV.length){plugV=[perfV.shift()];perfV=[]}
     if(defer){pending=plugV.length?plugV[0]:perfV[0];used.add(ri);return}
@@ -426,6 +451,7 @@ function build(){
     const s=get(cur);
     if(plugV.length&&s.plug==='')s.plug=plugV[0];
     s.perfs.push(...perfV);(s.src=s.src||[]).push(...perfV);used.add(ri);
+    if(pcols.length)lastCols=new Map(pcols);   // remember which column held which depth, for a shots row below
     if(shots!=null)perfV.forEach(v=>(s.col=s.col||{})[v]=shots);
   });
   if(pending!=null)get(Math.max(0,...map.keys())+1).plug=pending;  // last plug with no stage after it (e.g. Directive 83)
@@ -532,7 +558,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='27.1';
+const PAGE_VER='28';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -544,9 +570,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=27.1"></script>
-<script src="geometry.js?v=27.1"></script>
-<script src="refsheet.js?v=27.1"></script>
-<script src="view3d.js?v=27.1"></script>
-<script src="notes.js?v=27.1"></script>
+<script src="prologue-export.js?v=28"></script>
+<script src="geometry.js?v=28"></script>
+<script src="refsheet.js?v=28"></script>
+<script src="view3d.js?v=28"></script>
+<script src="notes.js?v=28"></script>
 </body></html>
