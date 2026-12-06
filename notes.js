@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='25';
+window.NOTES_VER='26';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -125,6 +125,9 @@ function splitByWell(x){
 const labelOf=n=>{const m=n.replace(/_/g,' ').match(/^\s*([A-Za-z][A-Za-z ]{0,24}?)\s+-\s+/);return m?m[1].trim():null};
 async function addFiles(list){
   let bad='';
+  // a job file dropped in opens that job
+  const jf=list.find(f=>/\.json$/i.test(f.name));
+  if(jf){try{await openJob(await readJobFile(jf),'from '+jf.name)}catch(e){$('fileMsg').innerHTML=`<span class="warn">Could not open ${esc(jf.name)}: ${esc(e.message)}</span>`}list=list.filter(f=>f!==jf&&!/\.json$/i.test(f.name));if(!list.length)return}
   for(const f of list){
     $('fileMsg').textContent='Reading '+f.name+'…';
     try{
@@ -142,6 +145,7 @@ async function addFiles(list){
   }
   $('fileMsg').innerHTML=bad;
   regroup();
+  jobChanged();
 }
 /* ---------- tally & survey ---------- */
 function parseTally(g){
@@ -388,7 +392,7 @@ function renderDev(){
 const KEY='pp-blaster-v1';
 let B={bic:[''],crew:[''],cons:[''],soft:'Hunting Titan',guns:[{shots:'',grams:''}]};
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)B={...B,...s}}catch(e){}
-const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(B))}catch(e){}};
+const keep=quiet=>{try{localStorage.setItem(KEY,JSON.stringify(B))}catch(e){}if(!quiet&&typeof jobChanged==='function')jobChanged()};
 const gunStr=g=>+g.shots>0&&+g.grams>0?`${+g.shots}x${+g.grams}g`:'';
 const gunEQ=g=>gunStr(g)?+(g.shots*g.grams/1000).toFixed(4):null;
 function renderLists(){
@@ -432,6 +436,7 @@ function shotPlan(){
 /* ---------- summary ---------- */
 function renderSum(){
   if(building)return;
+  jobChanged();
   const st=PP.stages,sp=shotPlan(),items=[];
   const perfs=st.reduce((a,s)=>a+Math.min(s.perfs.length,12),0),plugs=st.filter(s=>s.plug!=='').length;
   {const L=lay();items.push(`Notes version: <b>${L.label}</b>${!L.cons&&B.cons.some(x=>x.trim())?' <span class="small">(this version has no consultants list — names not added)</span>':''}`)}
@@ -658,6 +663,89 @@ function takePaste(){
 }
 $('usePaste').addEventListener('click',()=>setTimeout(takePaste));
 $('sample').addEventListener('click',()=>setTimeout(takePaste));
-window.NB={addFiles,buildWorkbook,activate,refData,get wells(){return wells}};
+/* ---------- saved jobs: kept on this computer automatically, or as a job file to share ---------- */
+const JOB_V=1;
+var jobId=null,jobName='',jobTimer=null,restoring=false;   // var: renderSum can run before this line
+function jobDb(){return new Promise((ok,no)=>{if(!window.indexedDB)return no(new Error('this browser can’t store jobs'));const r=indexedDB.open('plugperf-jobs',1);r.onupgradeneeded=()=>r.result.createObjectStore('jobs',{keyPath:'id'});r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)})}
+async function jobTx(mode,fn){const db=await jobDb();return new Promise((ok,no)=>{const t=db.transaction('jobs',mode),r=fn(t.objectStore('jobs'));t.oncomplete=()=>{db.close();ok(r&&r.result)};t.onerror=()=>{db.close();no(t.error)}})}
+const jobAll=()=>jobTx('readonly',s=>s.getAll()),jobGet=id=>jobTx('readonly',s=>s.get(id)),jobPut=j=>jobTx('readwrite',s=>s.put(j)),jobDel=id=>jobTx('readwrite',s=>s.delete(id));
+const autoName=()=>{const n=wells.map(wLabel);return n.length?(n.length>4?n.slice(0,4).join(', ')+` +${n.length-4} more`:n.join(', ')):'New job'};
+const safeName=s=>String(s).replace(/[\\/:*?"<>|#&']+/g,'-').replace(/\s+/g,' ').trim().slice(0,80)||'Job';
+const when=iso=>{const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'})+' '+d.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'})};
+function snapshot(){
+  saveActive();
+  return {app:'plug-perf',v:JOB_V,ver:window.NOTES_VER,id:jobId,name:jobName||autoName(),saved:new Date().toISOString(),pid,act:cur()?cur().key:null,B,
+    parts:parts.map(({guess,...p})=>p),
+    wells:wells.map(w=>({key:w.key,uwi:w.uwi,label:w.label,state:w.state,perfPart:w.perfPart,pasted:w.pasted,dirty:w.dirty,vals:w.vals,confirm:w.confirm,inc:w.inc})),
+    summary:wells.map(w=>({n:wLabel(w),c:colourOf(w.vals.wCol).bg,st:w.state&&w.state.stages?w.state.stages.length:0}))};
+}
+function restore(j){
+  restoring=true;
+  try{
+    parts=j.parts||[];pid=Math.max(j.pid||0,0,...parts.map(p=>p.id||0));
+    wells=(j.wells||[]).map(w=>({...w,state:fixState(w.state),parts:[]}));act=-1;
+    if(j.B){B={bic:[''],crew:[''],cons:[''],soft:'Hunting Titan',guns:[{shots:'',grams:''}],...j.B};keep(true);renderLists()}
+    regroup();
+    const i=wells.findIndex(w=>w.key===j.act);if(i>0)activate(i,true);
+    jobId=j.id||('j'+Date.now().toString(36));jobName=j.name||'';$('jobName').value=jobName;
+    renderAll();renderSum();
+  }finally{restoring=false}
+}
+function jobSay(t,bad){$('jobMsg').innerHTML=bad?`<span class="warn">${esc(t)}</span>`:esc(t)}
+async function saveJobNow(quiet){
+  clearTimeout(jobTimer);jobTimer=null;
+  if(restoring||!wells.length)return;
+  if(!jobId)jobId='j'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const s=snapshot();s.id=jobId;
+  try{await jobPut(s);if(!quiet)jobSay(`Saved on this computer · ${when(s.saved)}`);renderJobs()}
+  catch(e){jobSay('Couldn’t save the job on this computer: '+e.message+'. Use “Save job file” instead.',true)}
+}
+function jobChanged(){if(restoring||building||!wells.length)return;clearTimeout(jobTimer);jobTimer=setTimeout(saveJobNow,1200);if(!$('jobName').value)$('jobName').placeholder=autoName()}
+async function renderJobs(){
+  let all=[];try{all=await jobAll()}catch(e){}
+  all.sort((a,b)=>String(b.saved).localeCompare(String(a.saved)));
+  $('jobCount').textContent=all.length;
+  $('jobList').innerHTML=all.length?`<div class="scroll" style="max-height:340px"><table><thead><tr><th>Job</th><th>Wells</th><th>Saved</th><th></th></tr></thead><tbody>${all.map(j=>`<tr${j.id===jobId?' class="cur"':''}><td><b>${esc(j.name||'Job')}</b>${j.id===jobId?' <span class="small">(open now)</span>':''}</td><td>${(j.summary||[]).map(w=>`<span class="jw"><span class="dot" style="background:${esc(w.c)}"></span>${esc(w.n)}<span class="small"> ${w.st} stg</span></span>`).join(' ')}</td><td class="small" style="white-space:nowrap">${esc(when(j.saved))}</td><td style="white-space:nowrap">${j.id===jobId?'':`<button data-jopen="${esc(j.id)}">Open</button> `}<button data-jdel="${esc(j.id)}" aria-label="Delete ${esc(j.name||'job')}">Delete</button></td></tr>`).join('')}</tbody></table></div>`:'<p class="small">No saved jobs yet. A job is saved here as soon as you load files.</p>';
+}
+async function openJob(j,how){
+  if(j.app!=='plug-perf'||!Array.isArray(j.parts)||!Array.isArray(j.wells))throw new Error('this isn’t a plug-perf job file');
+  await saveJobNow();
+  restore(j);
+  if(j.v>JOB_V)jobSay('This job was saved by a newer version of the app — reload the app (Ctrl+F5) if anything looks wrong.',true);
+  else jobSay(`Opened ${j.name||'job'}${how?' '+how:''} · ${wells.length} well${wells.length===1?'':'s'} · saved on this computer`);
+  await saveJobNow(true);
+}
+function newJob(){
+  clearTimeout(jobTimer);jobTimer=null;
+  parts=[];wells=[];act=-1;jobId=null;jobName='';$('jobName').value='';$('jobName').placeholder='Named after the wells';
+  $('fileMsg').textContent='';regroup();renderAll();renderSum();renderJobs();
+  jobSay('New job: load its files below. It saves on this computer automatically.');
+}
+// job files are JSON; the stage data holds a Map and a Set, kept as tagged lists
+const jobOut=(k,v)=>v instanceof Map?{__map:[...v]}:v instanceof Set?{__set:[...v]}:v;
+const jobIn=(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?(Array.isArray(v.__map)&&Object.keys(v).length===1?new Map(v.__map):Array.isArray(v.__set)&&Object.keys(v).length===1?new Set(v.__set):v):v;
+function fixState(st){if(st&&typeof st==='object'){if(!(st.shotsBy instanceof Map))st.shotsBy=new Map();if(!(st.lastUsed instanceof Set))st.lastUsed=new Set()}return st}
+async function readJobFile(f){return JSON.parse(await f.text(),jobIn)}
+$('jobName').addEventListener('input',()=>{jobName=$('jobName').value.trim();jobChanged()});
+$('jobNew').onclick=async()=>{await saveJobNow();newJob()};
+$('jobSaveFile').onclick=async()=>{
+  if(!wells.length){jobSay('Load a job’s files first.',true);return}
+  const s=snapshot();s.id=jobId||('j'+Date.now().toString(36));jobId=s.id;
+  const blob=new Blob([JSON.stringify(s,jobOut)],{type:'application/json'}),name=`${safeName(s.name)} - plug-perf job.json`;
+  try{
+    if(window.showSaveFilePicker){const h=await showSaveFilePicker({id:'well-notes',suggestedName:name,startIn:'desktop',types:[{description:'plug-perf job',accept:{'application/json':['.json']}}]});const w=await h.createWritable();await w.write(blob);await w.close();jobSay(`Saved job file ${h.name}. Open it with “Open job file”, or drop it on the files box.`)}
+    else{download(blob,name);jobSay(`Saved ${name} to Downloads.`)}
+  }catch(e){if(e.name!=='AbortError')jobSay('Couldn’t save the job file: '+e.message,true)}
+  saveJobNow();
+};
+$('jobOpenFile').onclick=()=>$('jobFile').click();
+$('jobFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{await openJob(await readJobFile(f),'from '+f.name)}catch(err){jobSay('Couldn’t open '+f.name+': '+err.message,true)}};
+$('jobList').addEventListener('click',async e=>{
+  const o=e.target.dataset.jopen,d=e.target.dataset.jdel;
+  if(o){try{const j=await jobGet(o);if(j)await openJob(j)}catch(err){jobSay('Couldn’t open the job: '+err.message,true)}}
+  if(d){const j=await jobGet(d).catch(()=>null);if(!confirm(`Delete the saved job “${j&&j.name||'job'}” from this computer? Files you saved (notes, job files) aren’t touched.`))return;await jobDel(d);if(d===jobId)jobId=null;renderJobs();jobSay('Job deleted from this computer.')}
+});
+renderJobs();
+window.NB={addFiles,buildWorkbook,activate,refData,snapshot,saveJobNow,get wells(){return wells},get jobId(){return jobId}};
 renderLists();renderSum();
 }

@@ -35,6 +35,13 @@ Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from B
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
 
+## Saved jobs (app v26)
+The **Job** box at the top keeps a job so the files don't have to be loaded again.
+- **On this computer, automatically:** as soon as files are loaded, the job is saved in the browser (IndexedDB) and re-saved a second or so after every change: the files' contents, which well each file is in, well details (name, UWI, colour, version, file names…), stage edits, plus the Blaster sheet's crew, consultants, software and guns. "Saved jobs on this computer" lists them with Open / Delete. Named after the wells unless a job name is typed.
+- **Job file:** *Save job file* writes `<job name> - plug-perf job.json`, e.g. into the job's Teams folder; *Open job file* (or dropping the .json on the files box) opens it on any computer. Opening a job file also keeps it on that computer.
+- **New job** clears the screen (the old job stays in the list). Opening a job re-runs the current app's readers on the stored file contents, so parser fixes apply; stage edits and typed values are kept as saved.
+- Stored with the job are the files' read tables, not the original PDF/Excel files.
+
 ## Well reference sheet (app v24)
 **Reference sheet** (step 6) opens a one-page, letter-landscape sheet in a new tab and brings up the browser's Print screen (print it, or pick “Save as PDF”). Needs a survey; uses the tally and program when loaded.
 - Well drawn round the left and bottom edges: vertical leg, build drawn by inclination (stretched so the curve is readable), lateral. Not to scale.

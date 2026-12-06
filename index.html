@@ -72,6 +72,7 @@ h3{font:600 15px/1.3 Archivo;margin:14px 0 6px}
 .wellbar b{margin-right:4px}.wtab{min-height:40px;padding:0 12px;font-size:15px}.wtab.on{background:var(--ink);color:var(--bg)}
 .wtab small{display:block;font-size:11px;font-weight:400;line-height:1}
 .shotline{font-size:13px;margin-top:4px;color:var(--mut)}.shotline.mix{color:var(--ink);border-left:4px solid var(--red);padding-left:6px}.shotline select{min-height:32px;font-size:13px;padding:2px;margin-left:4px}
+.jobs{margin:16px 0 0;padding:12px 14px;border:2px solid var(--ink)}.jobs tr.cur td{background:var(--soft)}.jw{display:inline-block;margin:0 10px 2px 0;white-space:nowrap}
 .tip{max-width:68ch;margin:12px 0 0;padding:10px 14px;border-left:6px solid var(--red);background:var(--soft);font-size:15px}
 .okbox{border-left:6px solid var(--ok);padding:6px 12px;margin:8px 0}
 
@@ -81,7 +82,15 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 25 · 6 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 26 · 6 Dec 2026</p>
+<div class="jobs">
+<h2 style="margin:0 0 4px">Job</h2>
+<div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
+<button id="jobNew">New job</button><button id="jobSaveFile">Save job file</button><button id="jobOpenFile">Open job file</button><input type="file" id="jobFile" accept=".json,application/json" hidden></div>
+<div class="msg small" id="jobMsg">Jobs save on this computer automatically as you work: files, well details, stage edits, crew and guns. Reopen one below instead of loading the files again.</div>
+<details style="margin-top:6px"><summary style="cursor:pointer;min-height:32px">Saved jobs on this computer (<span id="jobCount">0</span>)</summary><div id="jobList"></div>
+<p class="small">These stay in this browser on this computer. To move a job to another computer or share it, use <b>Save job file</b> (e.g. into the job’s Teams folder), then <b>Open job file</b> there, or drop the file on the files box.</p></details>
+</div>
 <p class="tip"><b>Before you start:</b> make a new folder for this job (e.g. on the Desktop, named for the pad or well). When you save, pick that folder and all the notes and text files go into it together.</p>
 </header>
 <main class="band" style="padding-top:0">
@@ -90,7 +99,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <h2>Load the files</h2>
 <p class="h">Drop in everything you have — for one well or several — in any order: plug &amp; perf programs, casing tallies, directional surveys. Each file is sorted out by what’s in it and grouped into wells by its UWI. A sheet holding several wells is split up too. Use the Well column below to move a file if it lands in the wrong well.</p>
 <div class="drop" id="drop" tabindex="0" role="button">Tap to choose files, or drop them here<br><span class="small">.pdf · .xlsx · .xls · .csv · .txt — pick as many files as you like</span></div>
-<input type="file" id="file" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt" multiple hidden>
+<input type="file" id="file" accept=".pdf,.xlsx,.xlsm,.xls,.csv,.txt,.json" multiple hidden>
 <div id="files"></div>
 <div class="msg" id="fileMsg"></div>
 <details style="margin-top:8px"><summary style="cursor:pointer;min-height:32px">…or paste a perf table copied from Excel or a PDF</summary>
@@ -522,7 +531,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='25';
+const PAGE_VER='26';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -534,9 +543,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=25"></script>
-<script src="geometry.js?v=25"></script>
-<script src="refsheet.js?v=25"></script>
-<script src="view3d.js?v=25"></script>
-<script src="notes.js?v=25"></script>
+<script src="prologue-export.js?v=26"></script>
+<script src="geometry.js?v=26"></script>
+<script src="refsheet.js?v=26"></script>
+<script src="view3d.js?v=26"></script>
+<script src="notes.js?v=26"></script>
 </body></html>
