@@ -156,7 +156,13 @@ async function addFiles(list){
 /* ---------- tally & survey ---------- */
 function parseTally(g){
   const h=headerAt(g,TALLY);if(!h)return null;
-  const [ti,li]=h.idx,di=(i=>i>=0?i:h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)))(h.r.findIndex(c=>/^item/.test(c))),ii=h.r.findIndex(c=>/^in$|^in hole$|^run\??$/.test(c));
+  let [ti,li]=h.idx;
+  /* A printed tally centres its headings but right-aligns its figures, so "TOP" can sit one or two
+     columns left of the depths under it. If nothing in the heading's own column reads as a depth,
+     take the nearest column to its right that does. */
+  {const body=g.slice(h.row+1),score=c=>c<0?-1:body.reduce((a,r)=>{const v=num(r[c]);return a+(v!=null&&v>-30&&v<12000?1:0)},0);
+   if(score(ti)===0)for(const c of [ti+1,ti+2])if(score(c)>0){ti=c;break}}
+  const di=(i=>i>=0?i:h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)))(h.r.findIndex(c=>/^item/.test(c))),ii=h.r.findIndex(c=>/^in$|^in hole$|^run\??$/.test(c));
   const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c)),xi=h.r.findIndex(c=>/^exclude/.test(c)),ci=h.r.findIndex(c=>/^letter\s*code|^code$/.test(c));
   const items=[];let out=0,summary=false;
   let ii2=ii;if(ii2>=0&&!g.slice(h.row+1).some(r=>String(r[ii2]??'').trim()))ii2=-1;   // an empty "In" column means nothing
