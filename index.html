@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 26 · 6 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 27 · 6 Dec 2026</p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
 <div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
@@ -182,12 +182,13 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="ochk"><input type="checkbox" id="cbP" checked> Perfs text file</label><input id="pname" autocomplete="off" aria-label="Perfs text file name">
 <label class="ochk"><input type="checkbox" id="cbC" checked> Collars text file</label><input id="cname" autocomplete="off" aria-label="Collars text file name">
 <label class="ochk"><input type="checkbox" id="cbRP" checked> Prologue perfs CSV</label><input id="rpname" autocomplete="off" aria-label="Prologue perfs file name">
+<label class="ochk"><input type="checkbox" id="cbRX" checked> Prologue perfs workbook</label><input id="rxname" autocomplete="off" aria-label="Prologue perfs workbook file name">
 <label class="ochk"><input type="checkbox" id="cbRC" checked> Prologue collars CSV</label><input id="rcname" autocomplete="off" aria-label="Prologue collars file name">
 </div>
 <div id="confirmBox"></div>
 <div class="row"><button class="pri" id="save">Save this well</button><span class="msg" id="saveMsg"></span></div>
 <div id="allWells"></div>
-<p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out. The Prologue CSVs replace the Prologue sheets and macro from Boreal Notes 8.0 PRO.</p>
+<p class="small">On a computer in Chrome or Edge you pick a folder once (e.g. the Desktop) and all the files go there. Other browsers save to Downloads. The text files are the “copy to Notepad” columns from Data Entry and Collars, with the empty (0) rows taken out. The Prologue CSVs replace the Prologue sheets and macro from Boreal Notes 8.0 PRO. The Prologue perfs workbook is the same table as an Excel file (sheet “Prologue Perfs”), for when Prologue won’t read the CSV.</p>
 <details style="margin-top:10px"><summary style="cursor:pointer;min-height:32px">Preview the text files</summary>
 <p class="small" id="pvPLabel"></p><pre id="pvP" class="pv"></pre>
 <p class="small" id="pvCLabel"></p><pre id="pvC" class="pv"></pre>
@@ -531,7 +532,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='26';
+const PAGE_VER='27';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -543,9 +544,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=26"></script>
-<script src="geometry.js?v=26"></script>
-<script src="refsheet.js?v=26"></script>
-<script src="view3d.js?v=26"></script>
-<script src="notes.js?v=26"></script>
+<script src="prologue-export.js?v=27"></script>
+<script src="geometry.js?v=27"></script>
+<script src="refsheet.js?v=27"></script>
+<script src="view3d.js?v=27"></script>
+<script src="notes.js?v=27"></script>
 </body></html>

@@ -35,6 +35,9 @@ Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from B
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
 
+## Prologue perfs workbook (app v27)
+Step 8 has a **Prologue perfs workbook** output beside the Prologue perfs CSV: the same table (Stage, Plug, Perf 1…12 or 1…20; one row per stage slot of the notes version, e.g. 120 for 7.9.4) as an .xlsx with one sheet named "Prologue Perfs". Depths are numbers with the 0.0 format; the header row is frozen. Named like the CSV (`<Company>_<Well>_Prologue Perfs.xlsx`). Built by `PrologueExport.perfsXLSX` (needs JSZip, already in the repo).
+
 ## Saved jobs (app v26)
 The **Job** box at the top keeps a job so the files don't have to be loaded again.
 - **On this computer, automatically:** as soon as files are loaded, the job is saved in the browser (IndexedDB) and re-saved a second or so after every change: the files' contents, which well each file is in, well details (name, UWI, colour, version, file names…), stage edits, plus the Blaster sheet's crew, consultants, software and guns. "Saved jobs on this computer" lists them with Open / Delete. Named after the wells unless a job name is typed.

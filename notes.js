@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='26';
+window.NOTES_VER='27';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -13,7 +13,7 @@ const COL_ORDER=['Orange','Blue','Green','Magenta','Teal','Red','Purple','Gold',
 const colourOf=n=>{const c=COLOURS.find(x=>x[0]===n)||COLOURS[6];return {name:c[0],bg:c[1],fg:c[2]}};
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
-const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rpname','rcname'];
+const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rpname','rxname','rcname'];
 const LAY={'12':{per:12,nst:120,file:'notes-7.9.4.xlsx',label:'7.9.4 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true,coll:796,mk:9}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const CL=()=>lay().coll,MK=()=>lay().mk;   // collars / markers the notes version holds
@@ -452,6 +452,7 @@ function renderSum(){
   if(!dirty.pname)$('pname').value=base+' perfs.txt';
   if(!dirty.cname)$('cname').value=base+' collars.txt';
   if(!dirty.rpname)$('rpname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Perfs');
+  if(!dirty.rxname)$('rxname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Perfs').replace(/\.csv$/,'.xlsx');
   if(!dirty.rcname)$('rcname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Collars');
   {const w=cur();if(w)FIELDS.forEach(id=>w.vals[id]=$(id).value)}
   renderPreview();
@@ -489,7 +490,7 @@ function prologueFiles(){
   for(let n=0;n<PP.NST;n++){const b=n*(P+1);stages.push({plug:col[b],perfs:col.slice(b+1,b+1+P)})}
   const lay=P===20?'guns20':'guns12',per=PrologueExport.LAYOUTS[lay].stages;
   // stages 101–200: same layout, stage numbers carried on
-  return {perfs:PrologueExport.perfsCSV(stages.slice(0,PP.NST),{perfs:P,stages:PP.NST}),collars:tally&&tally.collars.length?PrologueExport.collarsCSV(tally.collars.slice(0,CL()),CL()):null};
+  return {stages:stages.slice(0,PP.NST),layout:{perfs:P,stages:PP.NST},perfs:PrologueExport.perfsCSV(stages.slice(0,PP.NST),{perfs:P,stages:PP.NST}),collars:tally&&tally.collars.length?PrologueExport.collarsCSV(tally.collars.slice(0,CL()),CL()):null};
 }
 const toTxt=rows=>rows.map(r=>r.join('\t')).join('\r\n')+(rows.length?'\r\n':'');
 function renderPreview(){
@@ -583,8 +584,9 @@ function jobsFor(){
   if($('cbX').checked){jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});}
   if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
-  const pr=($('cbRP').checked||$('cbRC').checked)?prologueFiles():null;
+  const pr=($('cbRP').checked||$('cbRX').checked||$('cbRC').checked)?prologueFiles():null;
   if($('cbRP').checked&&PP.stages.length)jobs.push({name:clean($('rpname').value,'.csv','Prologue Perfs'),type:'text/csv',make:async()=>new Blob([pr.perfs],{type:'text/csv;charset=utf-8'})});
+  if($('cbRX').checked&&PP.stages.length)jobs.push({name:clean($('rxname').value,'.xlsx','Prologue Perfs'),type:XT,make:()=>PrologueExport.perfsXLSX(pr.stages,pr.layout,'Prologue Perfs')});
   if($('cbRC').checked&&pr.collars)jobs.push({name:clean($('rcname').value,'.csv','Prologue Collars'),type:'text/csv',make:async()=>new Blob([pr.collars],{type:'text/csv;charset=utf-8'})});
   return jobs;
 }
