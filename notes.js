@@ -79,7 +79,7 @@ function headerAt(g,tests){
   for(let i=0;i<Math.min(g.length,80);i++){const r=low(g[i]);const idx=tests.map(t=>r.findIndex(c=>t.test(c)));if(idx.every(x=>x>=0))return {row:i,idx,r}}
   return null;
 }
-const SURV=[/^(md|measured\s*depth)\b(?!.*tie)/,/^incl?(ination)?\b(?!.*tie)/],TALLY=[/^top\b(?!\s*(thread|incl|\(tvd))/,/^length\b|^len\b/];
+const SURV=[/^(md|measured\s*depth)\b(?!.*tie)/,/^incl?(ination)?\b(?!.*tie)/],TALLY=[/^top\b(?!\s*(thread|incl|\(tvd))|^depth\s*top\b|^md\b(?!.*tie)/,/^length\b|^len\b/];   /* the depth down a tally is headed Top, "Depth Top" or MD (Interra's placement sheets). Surveys are tested before tallies, so an MD + Length pair here is a tally */
 function kindOf(g){
   if(headerAt(g,SURV))return 'survey';
   if(headerAt(g,TALLY))return 'tally';
