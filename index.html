@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 27 · 6 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 28 · 6 Dec 2026</p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
 <div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
@@ -153,10 +153,10 @@ ul.w{margin:6px 0;padding-left:20px}
 </div></section>
 
 <section><div class="n">6</div><div>
-<h2>Deviation, reference sheet &amp; 3D</h2>
+<h2>Deviation &amp; printouts</h2>
 <div id="devOut"><p class="small">No directional survey loaded yet.</p></div>
-<div class="row"><button id="refBtn" disabled>Reference sheet</button><button id="v3dBtn" disabled>3D view</button><span class="msg" id="refMsg">Needs a directional survey.</span></div>
-<p class="small">One page, letter landscape: the well drawn round the edge with plugs, crossovers, tools and doglegs; deviation depths, markers and crossovers in large print in the centre. It opens in a new tab with the Print screen — print it, or pick “Save as PDF”. <b>3D view</b> opens the well from the survey in a new tab, with markers, crossovers, plugs and tools marked: drag to turn it, scroll to zoom, right-drag to move it.</p>
+<div class="row"><button id="ptBtn" disabled>Perf table</button><button id="refBtn" disabled>Reference sheet</button><button id="v3dBtn" disabled>3D view</button><span class="msg" id="refMsg">Reference sheet and 3D view need a directional survey.</span></div>
+<p class="small">One page, letter landscape: the well drawn round the edge with plugs, crossovers, tools and doglegs; deviation depths, markers and crossovers in large print in the centre. It opens in a new tab with the Print screen — print it, or pick “Save as PDF”. <b>Perf table</b> prints this well’s plug &amp; perf depths (letter, portrait), with each stage kept whole on one page and the well name at the top and bottom of every page. <b>3D view</b> opens the well from the survey in a new tab, with markers, crossovers, plugs and tools marked: drag to turn it, scroll to zoom, right-drag to move it.</p>
 </div></section>
 
 <section><div class="n">7</div><div>
@@ -532,7 +532,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='27';
+const PAGE_VER='28';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -544,9 +544,10 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=27"></script>
-<script src="geometry.js?v=27"></script>
-<script src="refsheet.js?v=27"></script>
-<script src="view3d.js?v=27"></script>
-<script src="notes.js?v=27"></script>
+<script src="prologue-export.js?v=28"></script>
+<script src="geometry.js?v=28"></script>
+<script src="refsheet.js?v=28"></script>
+<script src="view3d.js?v=28"></script>
+<script src="printtable.js?v=28"></script>
+<script src="notes.js?v=28"></script>
 </body></html>

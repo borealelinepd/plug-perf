@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='27';
+window.NOTES_VER='28';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -377,10 +377,16 @@ function refData(){
     xos:allXOs(),tools:tally?tally.tools:[],tally,plugs,survey:{n:survey.n},
     files:{survey:survey.file,tally:tally&&tally.file,perf:perfPart&&perfPart.file},version:window.NOTES_VER,date:new Date().toISOString().slice(0,10)};
 }
+function perfTableData(){
+  const w=cur(),perfPart=w&&w.parts.find(p=>p.id===w.perfPart);
+  const stages=PP.stages.map(s=>({n:s.n,plug:s.plug,perfs:s.perfs.slice(0,PP.PER),shots:s.perfs.slice(0,PP.PER).map(d=>{const n=PP.shotsBy.get(d);return n==null?null:n})}));
+  return {name:$('wName').value.trim()||'Well',uwi:$('wUwi').value.trim(),company:$('wCo').value.trim(),province:$('wProv').value,colour:colourOf($('wCol').value),
+    stages,file:perfPart?perfPart.file:(w&&w.pasted?'pasted table':''),version:window.NOTES_VER,date:new Date().toISOString().slice(0,10)};
+}
 function renderRef(){
   const b=$('refBtn');if(!b)return;
-  b.disabled=!survey;$('v3dBtn').disabled=!survey;if(survey&&window.View3D)View3D.load().catch(()=>{});   // fetch three.js ahead of the click
-$('refMsg').textContent=survey?'':'Needs a directional survey.';
+  b.disabled=!survey;$('v3dBtn').disabled=!survey;$('ptBtn').disabled=!PP.stages.length;if(survey&&window.View3D)View3D.load().catch(()=>{});   // fetch three.js ahead of the click
+$('refMsg').textContent=survey?'':'Reference sheet and 3D view need a directional survey.';
 }
 function renderDev(){
   if(!survey){renderRef();$('devOut').innerHTML=`<p class="small">${(cur()?.parts||[]).some(p=>p.kind==='survey')?'<span class="warn">Couldn’t find MD and Inclination columns in the survey.</span>':'No directional survey loaded yet.'}</p>`;return}
@@ -437,6 +443,7 @@ function shotPlan(){
 function renderSum(){
   if(building)return;
   jobChanged();
+  {const b=document.getElementById('ptBtn');if(b)b.disabled=!PP.stages.length}
   const st=PP.stages,sp=shotPlan(),items=[];
   const perfs=st.reduce((a,s)=>a+Math.min(s.perfs.length,12),0),plugs=st.filter(s=>s.plug!=='').length;
   {const L=lay();items.push(`Notes version: <b>${L.label}</b>${!L.cons&&B.cons.some(x=>x.trim())?' <span class="small">(this version has no consultants list — names not added)</span>':''}`)}
@@ -640,6 +647,12 @@ $('refBtn').onclick=()=>{
   try{if(!RefSheet.open(d))m.innerHTML='<span class="warn">The browser blocked the new tab — allow pop-ups for this site and try again.</span>';else m.textContent=''}
   catch(e){m.innerHTML=`<span class="warn">Couldn’t build the sheet: ${esc(e.message)}</span>`}
 };
+$('ptBtn').onclick=()=>{
+  const m=$('refMsg');
+  if(!PP.stages.length){m.innerHTML='<span class="warn">No plug &amp; perf depths for this well yet.</span>';return}
+  try{if(!PerfTable.open(perfTableData()))m.innerHTML='<span class="warn">The browser blocked the new tab — allow pop-ups for this site and try again.</span>';else m.textContent=''}
+  catch(e){m.innerHTML=`<span class="warn">Couldn’t build the perf table: ${esc(e.message)}</span>`}
+};
 $('v3dBtn').onclick=()=>{
   const d=refData(),m=$('refMsg');
   if(!d){m.innerHTML='<span class="warn">Couldn’t draw the well — the survey needs at least 3 stations.</span>';return}
@@ -748,6 +761,6 @@ $('jobList').addEventListener('click',async e=>{
   if(d){const j=await jobGet(d).catch(()=>null);if(!confirm(`Delete the saved job “${j&&j.name||'job'}” from this computer? Files you saved (notes, job files) aren’t touched.`))return;await jobDel(d);if(d===jobId)jobId=null;renderJobs();jobSay('Job deleted from this computer.')}
 });
 renderJobs();
-window.NB={addFiles,buildWorkbook,activate,refData,snapshot,saveJobNow,get wells(){return wells},get jobId(){return jobId}};
+window.NB={addFiles,buildWorkbook,activate,refData,perfTableData,snapshot,saveJobNow,get wells(){return wells},get jobId(){return jobId}};
 renderLists();renderSum();
 }

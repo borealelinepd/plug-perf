@@ -35,6 +35,9 @@ Prologue CSVs (replace the Prologue sheets and SaveActiveSheetAsCSV macro from B
 Files are matched by UWI; different UWIs must be confirmed before saving.
 Excel recalculates everything when the saved file is opened.
 
+## Perf table printout (app v28)
+**Perf table** (step 6) opens the active well's plug & perf depths as a letter-portrait page in a new tab and brings up Print (`printtable.js`). One block per stage (stage number, plug, Perf 1…n, Shots when the program gives them, and a blank ✓ / notes column); a stage is never split across pages (`break-inside: avoid` on each stage), the column header repeats, and every page has the well name (and UWI / company) at the top and the well name, UWI and "Page X of Y" at the bottom (CSS page margin boxes, Chrome / Edge). Empty stages (e.g. a toe-port stage 1) are left out; a plug-only last stage shows "no perfs (plug only)". Uses the stages as edited in step 4.
+
 ## Prologue perfs workbook (app v27)
 Step 8 has a **Prologue perfs workbook** output beside the Prologue perfs CSV: the same table (Stage, Plug, Perf 1…12 or 1…20; one row per stage slot of the notes version, e.g. 120 for 7.9.4) as an .xlsx with one sheet named "Prologue Perfs". Depths are numbers with the 0.0 format; the header row is frozen. Named like the CSV (`<Company>_<Well>_Prologue Perfs.xlsx`). Built by `PrologueExport.perfsXLSX` (needs JSZip, already in the repo).
 
