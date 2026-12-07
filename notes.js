@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='28';
+window.NOTES_VER='29';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -13,7 +13,7 @@ const COL_ORDER=['Orange','Blue','Green','Magenta','Teal','Red','Purple','Gold',
 const colourOf=n=>{const c=COLOURS.find(x=>x[0]===n)||COLOURS[6];return {name:c[0],bg:c[1],fg:c[2]}};
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
-const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rpname','rxname','rcname'];
+const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rxname','rcname'];
 const LAY={'12':{per:12,nst:120,file:'notes-7.9.4.xlsx',label:'7.9.4 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true,coll:796,mk:9}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const CL=()=>lay().coll,MK=()=>lay().mk;   // collars / markers the notes version holds
@@ -411,14 +411,16 @@ let B={bic:[''],crew:[''],cons:[''],soft:'Hunting Titan',guns:[{shots:'',grams:'
 try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s)B={...B,...s}}catch(e){}
 const keep=quiet=>{try{localStorage.setItem(KEY,JSON.stringify(B))}catch(e){}if(!quiet&&typeof jobChanged==='function')jobChanged()};
 const gunStr=g=>+g.shots>0&&+g.grams>0?`${+g.shots}x${+g.grams}g`:'';
-const gunEQ=g=>gunStr(g)?+(g.shots*g.grams/1000).toFixed(4):null;
+/* EQ is typed in, not worked out: the det cord is not counted in shots x grams, so the
+   figure has to come off the TDG paperwork. */
+const gunEQ=g=>{const n=parseFloat(g.eq);return isFinite(n)&&n>0?n:null};
 function renderLists(){
   document.querySelectorAll('.list').forEach(el=>{
     const k=el.dataset.k,max=+el.dataset.max,arr=B[k].length?B[k]:[''];B[k]=arr;
     el.innerHTML=arr.map((v,i)=>`<div class="li"><input data-k="${k}" data-i="${i}" value="${esc(v)}" placeholder="${el.dataset.ph}" aria-label="${k} ${i+1}" autocomplete="off"><button class="x" data-k="${k}" data-rm="${i}" aria-label="Remove">×</button></div>`).join('')+(arr.length<max?`<button data-k="${k}" data-add="1">Add</button>`:'');
   });
   $('soft').value=B.soft;
-  $('guns').innerHTML=B.guns.map((g,i)=>`<div class="gun"><input data-g="${i}" data-f="shots" value="${esc(g.shots)}" inputmode="numeric" placeholder="Shots" aria-label="Gun ${i+1} shots"> × <input data-g="${i}" data-f="grams" value="${esc(g.grams)}" inputmode="decimal" placeholder="Grams" aria-label="Gun ${i+1} grams"> g <b>${gunStr(g)||'—'}</b><span class="small">${gunEQ(g)!=null?'EQ '+gunEQ(g)+' kg':''}</span><button class="x" data-grm="${i}" aria-label="Remove gun ${i+1}">×</button></div>`).join('');
+  $('guns').innerHTML=B.guns.map((g,i)=>`<div class="gun"><input data-g="${i}" data-f="shots" value="${esc(g.shots)}" inputmode="numeric" placeholder="Shots" aria-label="Gun ${i+1} shots"> × <input data-g="${i}" data-f="grams" value="${esc(g.grams)}" inputmode="decimal" placeholder="Grams" aria-label="Gun ${i+1} grams"> g <b>${gunStr(g)||'—'}</b> <input data-g="${i}" data-f="eq" value="${esc(g.eq||'')}" inputmode="decimal" placeholder="EQ kg" aria-label="Gun ${i+1} EQ in kg" style="max-width:5.5em"> kg EQ<button class="x" data-grm="${i}" aria-label="Remove gun ${i+1}">×</button></div>`).join('');
   $('addGun').hidden=B.guns.length>=9;
 }
 document.querySelector('.lists').addEventListener('input',e=>{const t=e.target;if(t.dataset.k&&t.dataset.i!=null){B[t.dataset.k][t.dataset.i]=t.value;keep();renderSum()}});
@@ -427,7 +429,7 @@ document.querySelector('.lists').addEventListener('click',e=>{const t=e.target,k
   else if(t.dataset.rm!=null){B[k].splice(+t.dataset.rm,1);if(!B[k].length)B[k]=[''];renderLists()}
   keep();renderSum()});
 $('soft').onchange=()=>{B.soft=$('soft').value;keep()};
-$('guns').addEventListener('input',e=>{const t=e.target;if(t.dataset.g!=null){B.guns[t.dataset.g][t.dataset.f]=t.value.replace(/[^\d.]/g,'');keep();const row=t.closest('.gun'),g=B.guns[t.dataset.g];row.querySelector('b').textContent=gunStr(g)||'—';row.querySelector('.small').textContent=gunEQ(g)!=null?'EQ '+gunEQ(g)+' kg':'';renderSum()}});
+$('guns').addEventListener('input',e=>{const t=e.target;if(t.dataset.g!=null){B.guns[t.dataset.g][t.dataset.f]=t.value.replace(/[^\d.]/g,'');keep();const row=t.closest('.gun'),g=B.guns[t.dataset.g];row.querySelector('b').textContent=gunStr(g)||'—';renderSum()}});
 $('guns').addEventListener('click',e=>{const i=e.target.dataset.grm;if(i!=null){B.guns.splice(+i,1);if(!B.guns.length)B.guns=[{shots:'',grams:''}];keep();renderLists();renderSum()}});
 $('addGun').onclick=()=>{B.guns.push({shots:'',grams:''});keep();renderLists();$('guns').querySelector('.gun:last-child input').focus()};
 
@@ -468,7 +470,6 @@ function renderSum(){
   if(!dirty.fname)$('fname').value=base+' Boreal Notes.xlsx';
   if(!dirty.pname)$('pname').value=base+' perfs.txt';
   if(!dirty.cname)$('cname').value=base+' collars.txt';
-  if(!dirty.rpname)$('rpname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Perfs');
   if(!dirty.rxname)$('rxname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Perfs').replace(/\.csv$/,'.xlsx');
   if(!dirty.rcname)$('rcname').value=PrologueExport.fileName($('wCo').value.trim(),$('wName').value.trim(),'Collars');
   {const w=cur();if(w)FIELDS.forEach(id=>w.vals[id]=$(id).value)}
@@ -601,8 +602,7 @@ function jobsFor(){
   if($('cbX').checked){jobs.push({name:clean($('fname').value,'.xlsx','Boreal Notes'),type:XT,make:buildWorkbook});}
   if($('cbP').checked){const r=perfLines();if(r.length)jobs.push({name:clean($('pname').value,'.txt','perfs'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
   if($('cbC').checked){const r=collarLines();if(r.length)jobs.push({name:clean($('cname').value,'.txt','collars'),type:'text/plain',make:async()=>new Blob([toTxt(r)],{type:'text/plain'})})}
-  const pr=($('cbRP').checked||$('cbRX').checked||$('cbRC').checked)?prologueFiles():null;
-  if($('cbRP').checked&&PP.stages.length)jobs.push({name:clean($('rpname').value,'.csv','Prologue Perfs'),type:'text/csv',make:async()=>new Blob([pr.perfs],{type:'text/csv;charset=utf-8'})});
+  const pr=($('cbRX').checked||$('cbRC').checked)?prologueFiles():null;
   if($('cbRX').checked&&PP.stages.length)jobs.push({name:clean($('rxname').value,'.xlsx','Prologue Perfs'),type:XT,make:()=>PrologueExport.perfsXLSX(pr.stages,pr.layout,'Prologue Perfs')});
   if($('cbRC').checked&&pr.collars)jobs.push({name:clean($('rcname').value,'.csv','Prologue Collars'),type:'text/csv',make:async()=>new Blob([pr.collars],{type:'text/csv;charset=utf-8'})});
   return jobs;

@@ -129,11 +129,17 @@ function svg(d){
     for(const dist of [14,28,40]){const lx=p.x-n.x*dist,ly=p.y-n.y*dist+3,a=n.x<-0.5?'start':n.x>0.5?'end':'middle',b=L.box(lx,ly,tw(t,fs),fs,a);if(!L.hit(b)){L.add(b);S.push(`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="${fs}" font-weight="700" fill="${red}" text-anchor="${a}">${t}</text>`);break}}
   }
 
+  /* Nothing below the shallowest toe port is ever run, so the sheet stops there. */
+  function toeCut(d){
+    const toes=(d.tools||[]).filter(t=>t.kind==='toe').map(t=>t.top).filter(v=>v>0);
+    return toes.length?Math.min(...toes):Infinity;
+  }
+
   // callouts: crossovers and tools (outside, with leaders)
   {
     const items=[];
     (d.xos||[]).forEach(x=>items.push({md:x.top,t:`X/O ${f2(x.top)}`,bold:1,fill:'#b45309'}));
-    const groups={};(d.tools||[]).filter(t=>t.top>=30).forEach(t=>{   // surface hanger etc. left off
+    const groups={};(d.tools||[]).filter(t=>t.top>=30&&t.top<=toeCut(d)).forEach(t=>{   // surface hanger etc. left off; nothing below the first toe port
       (groups[t.kind]=groups[t.kind]||[]).push(t)});
     for(const [k,arr] of Object.entries(groups)){
       arr.sort((a,b)=>a.top-b.top);
@@ -225,7 +231,8 @@ function svg(d){
     if(g.sec.eob!=null)rows.push(['Landing',`${m0(g.sec.eob)} · ${f1(g.incAt(g.sec.eob))}°`]);
     const toes=tl.filter(t=>t.kind==='toe').sort((a,b)=>a.top-b.top);
     if(toes.length)rows.push([toes.length>1?`Toe ports (${toes.length})`:'Toe port',toes.length>1?`${f2(toes[0].top)} top`:f2(toes[0].top)]);
-    for(const k of ['fc','land','shoe']){const t=tl.find(x=>x.kind===k);if(t)rows.push([t.label,f2(t.top)])}
+    /* the float collar, float shoe and landing collar all sit below the first toe port, and nothing
+       down there is run, so they are left off (asked for Dec 7 2026) */
     const pg=d.plugs;if(pg.length){const s=[...pg].sort((a,b)=>a.md-b.md);rows.push(['Plugs',`${pg.length} · ${f1(s[0].md)}–${f1(s[s.length-1].md)}`])}
     rows.push(['Survey TD',m0(g.sec.td)]);
     if(d.tally&&d.tally.td)rows.push(['Tally bottom',f2(d.tally.td)]);
