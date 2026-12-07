@@ -164,6 +164,9 @@ function parseTally(g){
    if(score(ti)===0)for(const c of [ti+1,ti+2])if(score(c)>0){ti=c;break}}
   const di=(i=>i>=0?i:h.r.findIndex(c=>/desc|type|item|component|equipment/.test(c)&&!/code/.test(c)))(h.r.findIndex(c=>/^item/.test(c))),ii=h.r.findIndex(c=>/^in$|^in hole$|^run\??$/.test(c));
   const ji=h.r.findIndex(c=>/^jts\b|^joints?$|^#\s*jts/.test(c)),xi=h.r.findIndex(c=>/^exclude/.test(c)),ci=h.r.findIndex(c=>/^letter\s*code|^code$/.test(c));
+  /* casing size: used for the acid capacity coefficient and the reference sheet */
+  const oi=h.r.findIndex(c=>/^(in\s*|body\s*)?o\.?\s*d\.?(?![a-z])/.test(c)&&!/tool|hole|drift/.test(c)),
+        wi=h.r.findIndex(c=>/^(wt|weight|mass)\b/.test(c));
   const items=[];let out=0,summary=false;
   let ii2=ii;if(ii2>=0&&!g.slice(h.row+1).some(r=>String(r[ii2]??'').trim()))ii2=-1;   // an empty "In" column means nothing
   for(const r of g.slice(h.row+1)){
@@ -174,7 +177,8 @@ function parseTally(g){
     if(top==null||top<-30||top>12000)continue;
     if(ji>=0&&num(r[ji])>1)summary=true;   // grouped joints ("244 Casing Joints") = casing summary, not a tally
     const code=ci>=0?String(r[ci]??'').trim():'',desc=di>=0?String(r[di]??'').trim():'';
-    items.push({top:+top.toFixed(2),len:len||0,code,raw:desc,desc:desc+(/^(FJ|PUP|MJ)$/i.test(code)?' marker':'')});
+    items.push({top:+top.toFixed(2),len:len||0,code,raw:desc,desc:desc+(/^(FJ|PUP|MJ)$/i.test(code)?' marker':''),
+      od:oi>=0?num(r[oi]):null,wt:wi>=0?num(r[wi]):null});
   }
   if(!items.length)return null;
   if(items.length>=60)summary=false;   // a real tally has many rows; "Joint" here is the joint number
@@ -193,8 +197,24 @@ function parseTally(g){
     pups=items.filter(i=>i.len>0&&i.len<8&&!i.kind&&i.top>=200&&i.top<floor);
     if(pups.length)pupNote=`No flag joints in the tally, so the ${pups.length} pup joint${pups.length===1?'':'s'} under 8 m (deeper than 200 m, above the ${floor<Infinity?'top toe port / shoe track':'shoe'}) ${pups.length===1?'is':'are'} used as markers.`;
   }
-  const markers=(named.length?named:pups).sort((a,b)=>a.top-b.top).map(i=>({top:i.top,bot:bot(i)}));
-  return {collars,markers,out,summary,tools,xos,pupNote,td:Math.max(...items.map(bot))};
+  /* A crossover away from the surface and away from the toe — usually in or near the heel — is a
+     depth the crew slows down and drops the rate at, so it takes a marker slot of its own. */
+  const xoMarks=[];
+  for(const x of xos.filter(x=>x.top>=200&&x.top<floor).sort((a,b)=>a.top-b.top)){
+    const last=xoMarks[xoMarks.length-1];
+    if(last&&x.top-last.top<=5)last.bot=Math.max(last.bot,x.bot);   // two pieces of the one crossover
+    else xoMarks.push({top:x.top,bot:x.bot,xo:1});
+  }
+  const markers=[...(named.length?named:pups).map(i=>({top:i.top,bot:bot(i)})),...xoMarks].sort((a,b)=>a.top-b.top);
+  /* The casing strings run, shallowest first: one entry per size, with the depths it covers.
+     A size needs both an OD and a weight to be any use for the capacity coefficient. */
+  const casing=[];
+  for(const i of items.filter(i=>!i.kind&&i.od>20&&i.wt>0).sort((a,b)=>a.top-b.top)){
+    const od=+i.od.toFixed(1),wt=+i.wt.toFixed(2),last=casing[casing.length-1];
+    if(last&&last.od===od&&last.wt===wt){last.bot=Math.max(last.bot,bot(i));last.n++}
+    else casing.push({od,wt,top:i.top,bot:bot(i),n:1});
+  }
+  return {collars,markers,out,summary,tools,xos,casing,pupNote,td:Math.max(...items.map(bot))};
 }
 /* "4.5'' X/O MD 2487.6" style notes in a perf program */
 function progXOs(sheets){
@@ -566,6 +586,33 @@ async function buildWorkbook(){
     tally.markers.slice(0,MK()).forEach((m,i)=>{co.set('M'+(4+2*i),m.top);co.set('M'+(5+2*i),m.bot)});
   }
   if(survey)survey.dev.forEach((d,i)=>{if(d.md!=null)co.set('O'+(5+i),d.md)});
+  /* Acid calc: the capacity coefficient for the casing run, read out of the sheet's own
+     "Casing Sizes and Capacities" table so the two always agree, plus the crossover depth.
+     Two sizes of casing -> the bigger one's capacity above, the smaller below. Left blank when
+     the tally doesn't give a size, or the size isn't in the table. */
+  if(tally&&tally.casing&&tally.casing.length&&path['Data Entry']){
+    const deXml=await zip.file(path['Data Entry']).async('string');
+    const cellOf=ref=>{const m=deXml.match(new RegExp(`<c r="${ref}"[^>]*>(?:<f[^>]*>[^<]*</f>)?<v>([^<]*)</v>`));return m?+m[1]:null};
+    const tbl=[];for(let r=37,miss=0;r<200&&miss<8;r++){
+      const inch=cellOf('L'+r),wt=cellOf('M'+r),cap=cellOf('N'+r);
+      if(inch>0&&wt>0&&cap>0){tbl.push({od:+(inch*25.4).toFixed(1),wt,cap});miss=0}else miss++;
+    }
+    const capFor=(od,wt)=>{let best=null;
+      for(const t of tbl){if(Math.abs(t.od-od)>0.6)continue;const d=Math.abs(t.wt-wt);if(d<=0.3&&(!best||d<best.d))best={d,cap:t.cap}}
+      return best?best.cap:null};
+    const ods=[...new Set(tally.casing.map(c=>c.od))].sort((a,b)=>b-a);
+    const deepest=od=>tally.casing.filter(c=>c.od===od).sort((a,b)=>b.bot-a.bot)[0];
+    if(ods.length>1){
+      const big=capFor(ods[0],deepest(ods[0]).wt),small=capFor(ods[ods.length-1],deepest(ods[ods.length-1]).wt);
+      if(big!=null)de.set('M9',big);
+      if(small!=null)de.set('M10',small);
+    }else{
+      const only=capFor(ods[0],deepest(ods[0]).wt);
+      if(only!=null)de.set('M10',only);
+    }
+    const xo=(tally.markers||[]).filter(m=>m.xo).sort((a,b)=>a.top-b.top)[0];
+    if(xo)de.set('M11',xo.top);
+  }
   // Blaster
   const put=(k,col,first,max)=>B[k].map(x=>x.trim()).filter(Boolean).slice(0,max).forEach((v,i)=>bl.set(col+(first+i),v));
   put('bic','A',5,10);put('crew','B',5,10);if(L.cons)put('cons','F',2,13);
@@ -575,6 +622,64 @@ async function buildWorkbook(){
     if(!cells.size)continue;const p=path[name];if(!p||!zip.file(p))throw new Error(`the template has no “${name}” sheet`);
     const d=parseX(await zip.file(p).async('string'));setCells(d,cells);zip.file(p,serX(d));
   }
+  /* Turn on the "no perf" filter the stage and offset sheets already carry, so a stage's unused
+     perf rows are hidden when the workbook opens instead of being filtered by hand on every sheet.
+     The perf rows are found from each sheet's own column A formulas, so this follows whatever
+     layout the notes version uses, and the wording ("No Perf" / "no perf") is taken from them too. */
+  {
+    const lines=$('out').value.split('\n'),per=L.per,step=per+1;
+    const perfCount=k=>{let n=0;for(let i=1;i<=per;i++){const v=num(lines[(k-1)*step+i]);if(v!=null&&v>0)n++}return n};
+    const used=Math.min(L.nst,PP.stages.length);
+    /* Only the first of the perf rows carries the formula text — the rest are shared copies of it —
+       so take that row as the top of the block and count off one row per perf. */
+    const rowsOf=xml=>{const re=/<c r="A(\d+)"[^>]*>\s*<f[^>]*>([^<]*)<\/f>/g;let m;
+      while((m=re.exec(xml))){const q=m[2].match(/"([^"]*no\s*perf[^"]*)"/i);
+        if(q){const first=+m[1],rows=[];for(let i=0;i<per;i++)rows.push(first+i);return {rows,word:q[1]}}}
+      return {rows:[],word:''}};
+    const apply=async(name,keep)=>{
+      const p=path[name];if(!p||!zip.file(p))return;
+      let xml=await zip.file(p).async('string');
+      const {rows,word}=rowsOf(xml);if(!rows.length||!word)return;
+      const hide=rows.slice(keep);if(!hide.length)return;
+      xml=xml.replace(/<autoFilter ref="([^"]+)"[^>]*?(\/>|>[\s\S]*?<\/autoFilter>)/,
+        (m0,ref)=>`<autoFilter ref="${ref}"><filterColumn colId="0"><customFilters><customFilter operator="notEqual" val="${word.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"/></customFilters></filterColumn></autoFilter>`);
+      for(const r of hide)xml=xml.replace(new RegExp(`<row r="${r}"(?!\\d)([^>]*?)(/?)>`),
+        (m0,attrs,slash)=>/\bhidden=/.test(attrs)?m0:`<row r="${r}"${attrs} hidden="1"${slash}>`);
+      zip.file(p,xml);
+    };
+    for(let k=1;k<=used;k++)await apply('Stage '+k,perfCount(k));
+    for(let a=1;a<=used;a+=2)await apply(a+'I'+(a+1),Math.max(perfCount(a),a+1<=used?perfCount(a+1):0));
+  }
+
+  /* The crossover marker is the depth the crew changes line speed and pump rate at, so it is
+     filled yellow on the Deviation sheet and the offset sheets. A rule on the value, rather than
+     on one cell, because the offset sheets work out for themselves which slot each marker lands in. */
+  {
+    const xoD=[...new Set(((tally&&tally.markers)||[]).filter(m=>m.xo).map(m=>m.top))];
+    const stf=zip.file('xl/styles.xml');
+    if(xoD.length&&stf){
+      let st=await stf.async('string');
+      const dm=st.match(/<dxfs count="(\d+)"/);
+      if(dm){
+        const dxfId=+dm[1];
+        st=st.replace(/<dxfs count="\d+"/,`<dxfs count="${dxfId+1}"`)
+             .replace('</dxfs>','<dxf><fill><patternFill><bgColor rgb="FFFFFF00"/></patternFill></fill></dxf></dxfs>');
+        zip.file('xl/styles.xml',st);
+        const rules=xoD.map((v,i)=>`<cfRule type="cellIs" dxfId="${dxfId}" priority="${900+i}" operator="equal"><formula>${v}</formula></cfRule>`).join('');
+        const addCF=async(name,sqref)=>{
+          const p=path[name];if(!p||!zip.file(p))return;
+          const xml=await zip.file(p).async('string');
+          const at=xml.search(/<dataValidations|<hyperlinks|<printOptions|<pageMargins|<pageSetup|<headerFooter|<drawing|<legacyDrawing|<extLst|<\/worksheet>/);
+          if(at<0)return;
+          zip.file(p,xml.slice(0,at)+`<conditionalFormatting sqref="${sqref}">${rules}</conditionalFormatting>`+xml.slice(at));
+        };
+        await addCF('Deviation','C3:C17');
+        const upto=Math.min(L.nst,PP.stages.length);
+        for(let a=1;a<=upto;a+=2)await addCF(a+'I'+(a+1),'E4:I5 O4:S5');
+      }
+    }
+  }
+
   // make Excel recalculate everything on open; drop the old calculation chain
   let calc=wbDoc.getElementsByTagNameNS(NS,'calcPr')[0];
   if(!calc){calc=wbDoc.createElementNS(NS,'calcPr');wbDoc.documentElement.appendChild(calc)}

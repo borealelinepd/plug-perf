@@ -217,6 +217,14 @@ function svg(d){
     if(!xs.length){T(x,y,'None in the tally',13,{fill:grey});y+=26}
     xs.slice(0,4).forEach(v=>{T(x,y,f2(v.top),32,{b:1,fill:'#b45309'});T(x+w,y,v.src==='program'?'program':'tally',10,{a:'end',fill:grey});y+=16;
       const ds=String(v.desc||'').replace(/\s+/g,' ').slice(0,48);if(ds){T(x,y,esc(ds),10,{fill:grey});y+=12}y+=22});
+    /* the casing run sits with the crossover: the sizes either side of it are what the acid
+       capacity and the pumpdown rate are worked out from */
+    const cs=(d.tally&&d.tally.casing)||[];
+    if(cs.length){
+      T(x,y,'CASING',10,{b:1,fill:grey,ls:1.2});y+=15;
+      cs.slice(0,4).forEach(c=>{T(x,y,`${f1(c.od)} mm · ${c.wt} kg/m`,11.5,{fill:grey});T(x+w,y,`to ${f1(c.bot)}`,12,{b:1,a:'end'});y+=16});
+      y+=6;
+    }
     y=Math.max(y+6,300);
     head(x,y,'WORST DOGLEGS (°/30 m)',w);y+=24;
     const worst=[...g.dl].sort((a,b)=>b.dls-a.dls).slice(0,6);
@@ -224,6 +232,7 @@ function svg(d){
     cy=y+4;T(x,y+4,`Red = ${f1(g.limit)} or more${flagged.length?` · ${flagged.length} stretch${flagged.length===1?'':'es'} flagged`:' · none flagged'}${g.hasAz?'':' · no azimuth in survey'}`,9.5,{fill:grey});
   }
 
+  let otherEnd=0;
   // other depths
   {
     const x=785,rows=[],tl=d.tools||[];
@@ -237,8 +246,11 @@ function svg(d){
     rows.push(['Survey TD',m0(g.sec.td)]);
     if(d.tally&&d.tally.td)rows.push(['Tally bottom',f2(d.tally.td)]);
     const oy=Math.max(cy+34,440);head(x,oy,'OTHER',280);
-    rows.slice(0,8).forEach((r,i)=>{const y=oy+22+i*17;T(x,y,esc(r[0]),11.5,{fill:grey});T(x+280,y,esc(r[1]),12.5,{b:1,a:'end'})});
+    const shown=rows.slice(0,8);
+    shown.forEach((r,i)=>{const y=oy+22+i*17;T(x,y,esc(r[0]),11.5,{fill:grey});T(x+280,y,esc(r[1]),12.5,{b:1,a:'end'})});
+    otherEnd=oy+22+shown.length*17;
   }
+
   // footer
   const src=[d.files.survey&&`survey ${d.files.survey}`,d.files.tally&&`tally ${d.files.tally}`,d.files.perf&&`program ${d.files.perf}`].filter(Boolean).join(' · ');
   const foot=`Not to scale (build stretched to show the curve) · tick = plug, number = stage · red = dogleg ≥ ${f1(g.limit)}°/30 m · ${src} · Well Notes Builder v${esc(d.version||'')} · ${esc(d.date||'')}`;
