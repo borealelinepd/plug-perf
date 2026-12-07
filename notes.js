@@ -316,11 +316,15 @@ function regroup(){
     w.progXO=pf?progXOs(pf.sheets):[];
     const pu=(w.parts.find(p=>p.kind==='perf'&&p.uwi)||{}).uwi;
     let u=(pu&&pu.pre?pu:null)||w.parts.map(p=>p.uwi).find(x=>x&&x.pre)||pu||w.uwi||w.parts.map(p=>p.uwi).find(Boolean);
-    if(padLoc(u)&&w.label)u=null;
-    if(u)w.uwi=u;
+    /* The pad's shared surface location is nobody's UWI — leave it blank rather than put the same
+       location on every well. It has to be cleared from the well too, or the line above picks it
+       straight back up on the next pass, which is how it was reaching the well details. */
+    if(padLoc(u))u=null;
+    if(u)w.uwi=u;else if(padLoc(w.uwi))w.uwi=null;
     const wn=w.label||w.parts.map(p=>p.wname).find(Boolean);   // a name from the files beats the UWI
     if(wn&&!w.dirty.wName)w.vals.wName=wn;
     if(u){if(!w.dirty.wUwi)w.vals.wUwi=u.full;if(!w.dirty.wName&&!wn)w.vals.wName=u.short;if(!w.dirty.wProv)w.vals.wProv=u.mer>=4?'Alberta':u.mer>=2?'Saskatchewan':'Manitoba'}
+    else if(!w.dirty.wUwi)w.vals.wUwi='';
     if(!w.dirty.wProv&&w.survey&&w.survey.lon!=null&&w.survey.lon<-120.0)w.vals.wProv='British Columbia';   // west of 120°W
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
