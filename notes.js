@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='29';
+window.NOTES_VER='29.1';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -608,14 +608,14 @@ async function buildWorkbook(){
     const deepest=od=>tally.casing.filter(c=>c.od===od).sort((a,b)=>b.bot-a.bot)[0];
     if(ods.length>1){
       const big=capFor(ods[0],deepest(ods[0]).wt),small=capFor(ods[ods.length-1],deepest(ods[ods.length-1]).wt);
-      if(big!=null)de.set('M9',big);
-      if(small!=null)de.set('M10',small);
+      if(big!=null)de.set('K9',big);
+      if(small!=null)de.set('K10',small);
     }else{
       const only=capFor(ods[0],deepest(ods[0]).wt);
-      if(only!=null)de.set('M10',only);
+      if(only!=null)de.set('K10',only);
     }
     const xo=(tally.markers||[]).filter(m=>m.xo).sort((a,b)=>a.top-b.top)[0];
-    if(xo)de.set('M11',xo.top);
+    if(xo)de.set('K11',xo.top);
   }
   // Blaster
   const put=(k,col,first,max)=>B[k].map(x=>x.trim()).filter(Boolean).slice(0,max).forEach((v,i)=>bl.set(col+(first+i),v));
