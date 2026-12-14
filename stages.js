@@ -320,7 +320,9 @@ function renderAcid(){
   <tr><td>Current volume behind acid</td><td>${inp(S,'K'+(49+a),'num')}</td></tr>
   <tr><td>Volume from now to bottom</td><td class="out" id="aF56"></td></tr>
   <tr><td>Minutes left of pumping</td><td class="out" id="aF57"></td></tr>
-  <tr><td><b>Suggested speed</b></td><td class="out big" id="aK51"></td></tr>
+  <tr><td><b>Suggested speed now</b> <span class="mut" id="aSec"></span></td><td class="out big" id="aSpd"></td></tr>
+  <tr><td colspan="2" id="aPlan" style="font-size:13px"></td></tr>
+  <tr><td class="mut">Sheet's formula (right in the lateral only)</td><td class="out mut" id="aK51"></td></tr>
   <tr><td colspan="2"><h3>Results</h3></td></tr>
   <tr><td>Total vol to plug, with surface iron</td><td class="out" id="aD60"></td></tr>
   <tr><td>Total volume behind acid, with buffer</td><td class="out" id="aD61"></td></tr>
@@ -412,7 +414,29 @@ function calcAcid(){
   $('aDepth').textContent=D49==null?'–':fx1(D49);
   $('aStart').textContent=f(D68,0);$('aD60').textContent=f(D60,2);$('aD61').textContent=f(D61,2);$('aD62').textContent=f(D62,2);$('aD63').textContent=f(D63,2);
   $('aE46').textContent=f(E46);$('aE54').textContent=f(E54);$('aH16').textContent=f(D60-(D52+(num(now(S,'H14'))||0)),1); /* sheet H16: D60-(H13+H14), H13 = acid volume */
-  $('aF56').textContent=f(F56,2);$('aF57').textContent=f(F57,1);$('aK51').textContent=f(K51,1);$('aK53').textContent=f(K53,2);$('aK57').textContent=f(K57,2);
+  /* Suggested speed from wherever the tool is. The sheet's K51 assumes the Hz max rate the whole way, so up
+     in the vertical (pumping at the slower vertical rate) it asks for the wrong speed. Here the pumping follows
+     the rates on Data Entry: the vertical pump rate down to "depth when at max rate", the Hz max rate below it.
+     The speed is the one steady line speed that gets the tool to the plug just as the remaining volume (F56) is
+     pumped, i.e. when the acid is the buffer away from the perfs. In the lateral it is the sheet's own number. */
+  const tgt=D49;let spd=NaN,sec='',plan='',mins=NaN;
+  if(K48!=null&&K49!=null&&tgt!=null&&D67>0&&F56>0){
+    const vr=D64>0?D64:D67,above=Math.max(0,Math.min(D57,tgt)-K48),below=tgt-Math.max(K48,D57);
+    spd=(vr*above+D67*below)/F56;mins=(above+below)/spd;
+    sec=K48<D57?'before max rate':K48<(D58>0?D58:D57)?'vertical / build':'lateral';
+    if(above>0)plan=`Pumping ${vr} m³/min to ${Math.round(D57)} m, then ${D67} m³/min. `;
+    /* Option 2, tool still above the Hz depth: the lateral is run at the planned Hz line speed (Data Entry K16),
+       so only the vertical/build speed is worked out. */
+    const hzAt=D58>0?D58:D57;
+    if(K48<hzAt&&D66>0){
+      const vLat=(tgt-hzAt)/D66*D67,vUp=vr*Math.max(0,Math.min(D57,hzAt)-K48)+D67*(hzAt-Math.max(K48,D57)),left=F56-vLat;
+      const s2=left>0?vUp/left:NaN;
+      plan+=s2>0&&isFinite(s2)?`<br>Or, if you'll run the lateral at the planned <b>${D66} m/min</b>: <b>${s2.toFixed(1)} m/min</b> down to ${Math.round(hzAt)} m.`
+        :`<br><span class="warn">At the planned ${D66} m/min the lateral alone takes ${vLat.toFixed(1)} m³, more than the ${F56.toFixed(1)} m³ left – the lateral has to be run faster than planned.</span>`;
+    }
+  }else if(K48!=null&&K49!=null&&F56<=0)plan='<span class="warn">No volume left: the acid is already at the buffer.</span>';
+  $('aSec').textContent=sec?'('+sec+')':'';$('aSpd').textContent=spd>0&&isFinite(spd)?spd.toFixed(1)+' m/min':'–';$('aPlan').innerHTML=plan;
+  $('aF56').textContent=f(F56,2);$('aF57').textContent=isFinite(mins)?f(mins,1):f(F57,1);$('aK51').textContent=f(K51,1);$('aK53').textContent=f(K53,2);$('aK57').textContent=f(K57,2);
   /* where the acid is: wellbore volume from surface, same pieces as the sheet's D60 */
   const volAt=x=>D51+(D56>0?D54*Math.min(x,D56)+D55*Math.max(0,x-D56):D55*x);
   const depthAt=v=>{v-=D51;if(v<0)return 0;const top=D56>0?D54*D56:0;
