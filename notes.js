@@ -48,12 +48,12 @@ function surfIn(g){
       if(m)out.push(surfFmt(m))}}
   return out;
 }
+function majority(v){const e=Object.entries(v).sort((a,b)=>b[1]-a[1]);return e.length&&(e.length===1||e[0][1]>e[1][1])?e[0][0]:''}
 function surfOfWell(w,padLocOf){
   const ps=[...w.parts].sort((a,b)=>(a.kind==='survey'?0:1)-(b.kind==='survey'?0:1));
-  const vals=new Set();
-  for(const p of ps){if(p.surf===undefined)p.surf=[...new Set(p.sheets.flatMap(x=>surfIn(x.grid)))];p.surf.forEach(v=>vals.add(v))}
-  if(vals.size===1)return [...vals][0];
-  if(vals.size>1)return '';   // the files disagree: leave it blank
+  const votes={};
+  for(const p of ps){if(p.surf===undefined)p.surf=[...new Set(p.sheets.flatMap(x=>surfIn(x.grid)))];p.surf.forEach(v=>votes[v]=(votes[v]||0)+1)}
+  if(Object.keys(votes).length)return majority(votes);   // one vote per file; a tie leaves it blank
   const pl=w.parts.map(p=>p.uwi).find(padLocOf);   // a bare location every well on the pad shares
   return pl?pl.base:null;
 }
@@ -356,9 +356,10 @@ function regroup(){
     w.surfFound=surfOfWell(w,padLoc);
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
-  /* Surface location is the pad's, the same on every well: a well with none of its own takes the
-     one the others found, but only when they all found the same one. */
-  {const all=new Set(wells.map(w=>w.surfFound).filter(x=>x!=null));const pad=all.size===1?[...all][0]:'';
+  /* Surface location is the pad's, the same on every well: a well whose own files give none (or tie)
+     takes the one most of the other wells found. A tie between wells leaves it blank. */
+  {const v={};wells.forEach(w=>{if(w.surfFound)v[w.surfFound]=(v[w.surfFound]||0)+1});const pad=majority(v);
+   wells.forEach(w=>{if(!w.surfFound)w.surfFound=null});
    for(const w of wells){if(!w.dirty.wSurf)w.vals.wSurf=w.surfFound!=null?w.surfFound:pad;delete w.surfFound}}
   {const used=new Set(wells.map(w=>w.vals.wCol).filter(Boolean));for(const w of wells)if(!w.vals.wCol){const c=COL_ORDER.find(x=>!used.has(x))||'Orange';w.vals.wCol=c;used.add(c)}}
   building=false;
