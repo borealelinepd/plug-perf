@@ -369,7 +369,7 @@ function drawWell(o){
   const W=520,H=270,x0=34,y0=18,Lv=120,R=72,xl0=x0+R,yl=y0+Lv+R,xEnd=W-16;
   const pos=md=>{md=Math.max(0,Math.min(g.td,md));
     if(md<=g.kop)return [x0,y0+Lv*md/g.kop,'v'];
-    if(md<=g.land){const t=(md-g.kop)/(g.land-g.kop)*Math.PI/2;return [x0+R-R*Math.cos(t),y0+Lv+R*Math.sin(t),'c']}
+    if(md<=g.land){const t=(md-g.kop)/(g.land-g.kop)*Math.PI/2;return [x0+R-R*Math.cos(t),y0+Lv+R*Math.sin(t),t>Math.PI/4?'l':'c']}
     return [xl0+(xEnd-xl0)*(md-g.land)/(g.td-g.land),yl,'l']};
   const seg=(a,z)=>{const n=Math.max(2,Math.ceil(Math.abs(z-a)/(g.td/200)));let p='';for(let i=0;i<=n;i++){const q=pos(a+(z-a)*i/n);p+=(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)}return p};
   const tick=(md,c,w=1.5,len=7)=>{const [x,y,k]=pos(md);return k==='l'?`<line x1="${x}" y1="${y-len}" x2="${x}" y2="${y+len}" stroke="${c}" stroke-width="${w}"/>`:`<line x1="${x-len}" y1="${y}" x2="${x+len}" y2="${y}" stroke="${c}" stroke-width="${w}"/>`};
@@ -387,9 +387,9 @@ function drawWell(o){
   if(o.acidTop!=null){s+=`<path d="${seg(o.acidTop,o.acidBot)}" fill="none" stroke="#b000b0" stroke-width="10" stroke-linecap="butt" opacity=".85"/>`;lab((o.acidTop+o.acidBot)/2,'Acid','#b000b0',1)}
   if(o.tool!=null){const [x,y]=pos(o.tool);s+=`<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`;lab(o.tool,'Tool '+Math.round(o.tool),'var(--ink)',1)}
   /* labels: beside the vertical, above the lateral in rows so they don't sit on each other */
-  const rows=[[],[],[]],side=[];let out='';
+  const rows=[[],[],[],[]],side=[];let out='';
   for(const L of labels.sort((p,q)=>p.md-q.md)){const [x,y,k]=pos(L.md),w=L.t.length*6.4+4;
-    if(k==='l'){let r=0;while(r<2&&rows[r].some(([a,z])=>x-w/2<z&&x+w/2>a))r++;rows[r].push([x-w/2,x+w/2]);const ly=y-14-r*14;
+    if(k==='l'){let r=0;while(r<3&&rows[r].some(([a,z])=>x-w/2<z&&x+w/2>a))r++;rows[r].push([x-w/2,x+w/2]);const ly=y-14-r*14;
       out+=`<line x1="${x}" y1="${y-6}" x2="${x}" y2="${ly+2}" stroke="${L.c}" stroke-width=".7"/><text x="${Math.min(W-w/2,Math.max(w/2,x))}" y="${ly}" text-anchor="middle" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}
     else{let ly=y+4;while(side.some(v=>Math.abs(v-ly)<13))ly+=13;side.push(ly);const lx=(k==='v'?x:x)+12;
       out+=`<text x="${lx}" y="${ly}" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}}
