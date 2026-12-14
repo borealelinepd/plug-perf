@@ -386,14 +386,21 @@ function drawWell(o){
   if(o.start!=null&&isFinite(o.start)&&o.start>0){const [x,y,k]=pos(o.start);s+=k==='l'?`<line x1="${x}" y1="${y-14}" x2="${x}" y2="${y+14}" stroke="#b000b0" stroke-dasharray="3 2" stroke-width="1.5"/>`:`<line x1="${x-14}" y1="${y}" x2="${x+14}" y2="${y}" stroke="#b000b0" stroke-dasharray="3 2" stroke-width="1.5"/>`;lab(o.start,'start acid '+Math.round(o.start),'#b000b0')}
   if(o.acidTop!=null){s+=`<path d="${seg(o.acidTop,o.acidBot)}" fill="none" stroke="#b000b0" stroke-width="10" stroke-linecap="butt" opacity=".85"/>`;lab((o.acidTop+o.acidBot)/2,'Acid','#b000b0',1)}
   if(o.tool!=null){const [x,y]=pos(o.tool);s+=`<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`;lab(o.tool,'Tool '+Math.round(o.tool),'var(--ink)',1)}
-  /* labels: beside the vertical, above the lateral in rows so they don't sit on each other */
-  const rows=[[],[],[],[]],side=[];let out='';
-  for(const L of labels.sort((p,q)=>p.md-q.md)){const [x,y,k]=pos(L.md),w=L.t.length*6.4+4;
-    if(k==='l'){let r=0;while(r<3&&rows[r].some(([a,z])=>x-w/2<z&&x+w/2>a))r++;rows[r].push([x-w/2,x+w/2]);const ly=y-14-r*14;
-      out+=`<line x1="${x}" y1="${y-6}" x2="${x}" y2="${ly+2}" stroke="${L.c}" stroke-width=".7"/><text x="${Math.min(W-w/2,Math.max(w/2,x))}" y="${ly}" text-anchor="middle" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}
-    else{let ly=y+4;while(side.some(v=>Math.abs(v-ly)<13))ly+=13;side.push(ly);const lx=(k==='v'?x:x)+12;
-      out+=`<text x="${lx}" y="${ly}" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}}
-  s+=out+`<text x="${x0-6}" y="${y0-6}" font-size="10" fill="var(--mut)">0</text><text x="${xEnd}" y="${yl+22}" text-anchor="end" font-size="10" fill="var(--mut)">${Math.round(g.td)} m · not to scale</text>`;
+  /* labels. Beside the vertical: stacked downward. Along the lateral and lower bend: one row above the line for
+     what matters now (plug, tool, acid, start acid) and one row below for the reference depths (30°, 90°, X/O).
+     In each row the labels are pushed sideways so they never overlap, with a slanted leader back to the point. */
+  const side=[],up=[],down=[];let out='';
+  const font=(L)=>`fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}"`;
+  for(const L of labels.sort((p,q)=>p.md-q.md)){const [x,y,k]=pos(L.md);L.x=x;L.y=y;L.w=L.t.length*6.6+6;
+    if(k==='l')(/^(X\/O|30°|90°)/.test(L.t)?down:up).push(L);
+    else{let ly=y+4;while(side.some(v=>Math.abs(v-ly)<13))ly+=13;side.push(ly);out+=`<text x="${x+12}" y="${ly}" ${font(L)}>${esc(L.t)}</text>`}}
+  const lay=(row,ly,dir)=>{row.sort((p,q)=>p.x-q.x);let right=-1e9;
+    for(const L of row){L.lx=Math.max(L.x,right+L.w/2+4);right=L.lx+L.w/2}
+    let over=right-(W-2);for(let i=row.length-1;i>=0&&over>0;i--){const L=row[i];L.lx-=over;const nxt=row[i-1];over=nxt?(nxt.lx+nxt.w/2+4)-(L.lx-L.w/2):0}
+    for(const L of row){L.lx=Math.max(L.w/2,L.lx);
+      out+=`<line x1="${L.x}" y1="${L.y+dir*6}" x2="${L.lx}" y2="${ly-(dir<0?-3:10)}" stroke="${L.c}" stroke-width=".7"/><text x="${L.lx}" y="${ly}" text-anchor="middle" ${font(L)}>${esc(L.t)}</text>`}};
+  lay(up,yl-46,-1);lay(down,yl+24,1);
+  s+=out+`<text x="${x0-6}" y="${y0-6}" font-size="10" fill="var(--mut)">0</text><text x="${xEnd}" y="${yl+44}" text-anchor="end" font-size="10" fill="var(--mut)">${Math.round(g.td)} m · not to scale</text>`;
   $('wellPic').innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;font-family:system-ui">${s}</svg>`;
 }
 function calcAcid(){
