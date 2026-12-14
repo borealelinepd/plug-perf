@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shared pad (TEST BUILD)</title>
+<link rel="icon" href="icon-192.png">
+<style>
+/* Same look as the main app: white, black, signal red, one grey. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#1a1a1a);--red:#e4002b;
+  --work:light-dark(#fff27a,#5a5200);--hand:light-dark(#ffb347,#7a4300);--ok:#0a7a2f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif}
+header{border-top:8px solid var(--red);padding:14px max(3vw,14px) 8px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+h1{font:800 26px/1.1 system-ui;margin:0}
+.tag{display:inline-block;background:var(--red);color:#fff;font:700 12px system-ui;padding:2px 8px;vertical-align:middle;margin-left:8px;letter-spacing:.04em}
+.banner{background:var(--soft);border-left:6px solid var(--red);padding:8px max(3vw,14px);font-size:14px}
+main{padding:0 max(3vw,14px) 80px;max-width:1200px}
+h2{font:800 20px/1.2 system-ui;margin:22px 0 8px;border-top:2px solid var(--ink);padding-top:10px;display:flex;gap:8px;align-items:center}
+h3{font:700 16px system-ui;margin:16px 0 6px;display:flex;gap:8px;align-items:center}
+button{font:600 15px system-ui;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:0}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button.small{min-height:32px;padding:0 8px;font-size:13px;border-width:1px}
+input,textarea{font:16px system-ui;color:var(--ink);background:var(--bg);border:1px solid var(--mut);min-height:44px;padding:4px 8px;border-radius:0}
+input[type=time]{width:130px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.mut{color:var(--mut)}.small{font-size:13px}.warn{color:var(--red);font-weight:600}
+.card{max-width:520px}.card label{display:block;font-weight:600;margin:10px 0 2px}.card input{width:100%}
+[hidden]{display:none!important}
+.padbtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:56px;margin:0 8px 8px 0;text-align:left}
+.padbtn small{font-weight:400;color:var(--mut)}
+.sw{width:14px;height:14px;border:1px solid #0006;display:inline-block;flex:none}
+.stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.st{border:1px solid var(--mut);padding:4px;text-align:center;font-weight:700;min-height:52px;font-size:16px;line-height:1.1}
+.st small{display:block;font-weight:400;font-size:11px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st.work,.pill.work{background:var(--work);color:#111}.st.work small{color:#333}
+.st.hand,.pill.hand{background:var(--hand);color:#111}.st.hand small{color:#333}
+.st.done,.pill.done{background:var(--ok);color:#fff;border-color:var(--ok)}.st.done small{color:#fff}
+.st.on{outline:3px solid var(--red);outline-offset:1px}
+.pill{padding:3px 10px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin:6px 0}.legend span{display:inline-flex;gap:4px;align-items:center}
+table.f{border-collapse:collapse;width:100%;max-width:760px}
+table.f td{border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:middle}
+td.lbl{font-weight:600}
+.tv{font:700 18px ui-monospace,monospace}
+.now{margin-left:4px}
+.log{font-size:14px;color:var(--mut);padding-left:18px}
+@media(max-width:600px){h1{font-size:21px}.stages{grid-template-columns:repeat(auto-fill,minmax(54px,1fr))}td.lbl{font-size:14px}}
+</style>
+</head><body>
+<header><h1>Shared pad <span class="tag">TEST BUILD – NOT THE LIVE APP</span></h1><span class="small" id="who"></span></header>
+<div class="banner" id="modeTag"></div>
+<main>
+
+<section id="scrSign" class="card" hidden>
+  <h2>Sign in</h2>
+  <label for="email">Work email</label><input id="email" type="email" autocomplete="username" placeholder="name@bonnettsenergy.com">
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <div class="row"><button class="pri" id="signBtn">Sign in</button><button id="makeBtn">Create account</button><button class="small" id="forgotBtn">Forgot password</button></div>
+  <p id="signMsg"></p>
+  <div id="localBox" hidden>
+    <h3>Test allowed list (local stand-in only)</h3>
+    <p class="small mut">In the real thing this comes from Airtable Employees, copied every hour. Here you can edit it: one "email, role" a line. A role with "Manager" in it gets the view-only screen.</p>
+    <textarea id="allowedTxt" rows="5" style="width:100%"></textarea>
+    <div class="row"><button class="small" id="allowedSave">Save list</button><button class="small" id="clearAll">Delete all test data</button></div>
+  </div>
+</section>
+
+<section id="scrPads" hidden>
+  <div class="row" id="unitRow"><label for="unit"><b>Your unit</b></label><input id="unit" list="units" placeholder="e.g. Unit 12" style="width:160px"><datalist id="units"></datalist><span class="small mut">kept on this computer</span></div>
+  <h2>Pads</h2>
+  <div id="padList"></div>
+  <div id="newPadBox">
+    <h2>New pad</h2>
+    <p class="small mut">Pick every well's notes workbook (filled by the main app). The pad takes each stage's plug and perf depths from Data Entry. Only one unit needs to do this; the other opens the pad from the list.</p>
+    <div class="row"><button class="pri" id="wbBtn">Pick notes workbooks…</button><input type="file" id="wbFile" accept=".xlsx" multiple hidden><button id="testPad">Make a test pad (made-up depths)</button></div>
+    <p id="newMsg"></p>
+  </div>
+</section>
+
+<section id="scrPad" hidden>
+  <div class="row"><button class="small" id="backBtn">← Pads</button></div>
+  <h2 id="padName" style="border:0;margin-top:4px;padding:0"></h2>
+  <div class="small" id="padSub"></div>
+  <div class="legend"><span><i class="sw"></i>Free</span><span><i class="sw" style="background:var(--work)"></i>Unit working</span><span><i class="sw" style="background:var(--hand)"></i>Handed off</span><span><i class="sw" style="background:var(--ok)"></i>Done</span></div>
+  <div id="wellsBox"></div>
+  <div id="stageBox" hidden></div>
+</section>
+
+</main>
+<script>document.getElementById('units').innerHTML=Array.from({length:14},(_,i)=>'<option value="Unit '+(i+1)+'">').join('')</script>
+<script src="firebase-config.js"></script>
+<script src="jszip.min.js"></script>
+<script src="pad-store.js"></script>
+<script src="pad.js"></script>
+</body></html>
