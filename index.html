@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 31 · 14 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 32 · 14 Dec 2026</p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
 <div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
@@ -113,7 +113,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <h2>Well details</h2>
 <p class="h">Filled from the files where possible. Change anything — the well name can be a letter or short name instead.</p>
 <div class="fgrid">
-<label class="f">UWI<input id="wUwi" autocomplete="off"></label>
+<input id="wUwi" type="hidden"><!-- UWI read from the files: not typed, still shown on the reference sheet and 3D view -->
 <label class="f">Surface location (pad LSD)<input id="wSurf" autocomplete="off" placeholder="e.g. 16-17-062-24W5"></label>
 <label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
 <label class="f">Company<input id="wCo" autocomplete="off"></label>
@@ -568,7 +568,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='31';
+const PAGE_VER='32';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -580,9 +580,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=31"></script>
-<script src="geometry.js?v=31"></script>
-<script src="refsheet.js?v=31"></script>
-<script src="view3d.js?v=31"></script>
-<script src="notes.js?v=31"></script>
+<script src="prologue-export.js?v=32"></script>
+<script src="geometry.js?v=32"></script>
+<script src="refsheet.js?v=32"></script>
+<script src="view3d.js?v=32"></script>
+<script src="notes.js?v=32"></script>
 </body></html>
