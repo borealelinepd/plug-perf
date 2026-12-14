@@ -641,8 +641,8 @@ async function buildWorkbook(){
     const xo=(tally.markers||[]).filter(m=>m.xo).sort((a,b)=>a.top-b.top)[0];
     /* Casing below the crossover = the deepest string. Casing above = the deepest string ending at
        the crossover (a weight change counts, e.g. Shell E 4.5" 22.47 over 20.09), or with no crossover
-       marker the bigger OD. K9 = above, K10 = below, K11 = crossover depth. If the casing above isn't
-       in the table, K9 and K11 are both left blank so the sheet uses K10 for the whole string (Bob, Dec 14). */
+       marker the bigger OD. K9 = above, K10 = below, K11 = crossover depth, always filled when there is a
+       crossover; none when the casing is the same from surface to toe (Bob, Dec 14). */
     const below=[...tally.casing].sort((a,b)=>b.bot-a.bot)[0];
     const same=(a,b)=>a.od===b.od&&a.wt===b.wt;
     const above=(xo?tally.casing.filter(c=>c.bot<=xo.top+5&&!same(c,below)).sort((a,b)=>b.bot-a.bot)[0]
@@ -650,7 +650,8 @@ async function buildWorkbook(){
     const low=capFor(below.od,below.wt);
     if(low!=null)de.set('K10',low);
     const up=above?capFor(above.od,above.wt):null;
-    if(up!=null){de.set('K9',up);if(xo)de.set('K11',xo.top)}
+    if(up!=null)de.set('K9',up);
+    if(xo)de.set('K11',xo.top);else if(above)de.set('K11',above.bot);
   }
   // Blaster
   const put=(k,col,first,max)=>B[k].map(x=>x.trim()).filter(Boolean).slice(0,max).forEach((v,i)=>bl.set(col+(first+i),v));
