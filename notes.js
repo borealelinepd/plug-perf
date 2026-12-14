@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='32';
+window.NOTES_VER='33';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -276,7 +276,7 @@ function parseSurvey(g){
   let company='',note='';
   for(const r of g.slice(0,h.row)){const t=r.join(' ');if(/definitive\?\s*:\s*no|use for calcs\?\s*:\s*no/i.test(t)){note='This survey is marked not definitive (“Definitive?: No” / “Use for Calcs?: No”) — check it’s the final survey.';break}}
   for(const r of g.slice(0,h.row)){const c0=String(r[0]);if(/directional|survey\s*co|service/i.test(c0))continue;
-    if(/licensee|operator|^\W*(h\s+)?company\b/i.test(c0)){const inl=c0.match(/(?:licensee|operator|company)\s*:\s*(\S.*)$/i);const v=inl?inl[1].trim():String(r[1]??'').trim();if(v){company=v;break}}}
+    if(/licensee|operator|^\W*(h\s+)?company\b/i.test(c0)){const inl=c0.match(/(?:licensee|operator|company)\s*:\s*(\S.*)$/i);const v=(inl?inl[1]:String(r[1]??'')).replace(/_.*$/,'').trim();/* Shell: "Shell Canada Energy_NAD83 FINAL SURVEYS" - a file-name suffix after "_" is not the company */if(v){company=v;break}}}
   const dev=DEV.map(t=>{
     // 90° = where the well is usably horizontal (the landing point / heel). A build that stalls
     // just short — L of the Cygnet pad sits at 89.3–89.6° for 130 m before it tips past 90 —
@@ -638,16 +638,20 @@ async function buildWorkbook(){
       return best?best.cap:null};
     const ods=[...new Set(tally.casing.map(c=>c.od))].sort((a,b)=>b-a);
     const deepest=od=>tally.casing.filter(c=>c.od===od).sort((a,b)=>b.bot-a.bot)[0];
-    if(ods.length>1){
-      const big=capFor(ods[0],deepest(ods[0]).wt),small=capFor(ods[ods.length-1],deepest(ods[ods.length-1]).wt);
-      if(big!=null)de.set('K9',big);
-      if(small!=null)de.set('K10',small);
-    }else{
-      const only=capFor(ods[0],deepest(ods[0]).wt);
-      if(only!=null)de.set('K10',only);
-    }
     const xo=(tally.markers||[]).filter(m=>m.xo).sort((a,b)=>a.top-b.top)[0];
-    if(xo)de.set('K11',xo.top);
+    /* Casing below the crossover = the deepest string. Casing above = the deepest string ending at
+       the crossover (a weight change counts, e.g. Shell E 4.5" 22.47 over 20.09), or with no crossover
+       marker the bigger OD. K9 = above, K10 = below, K11 = crossover depth, always filled when there is a
+       crossover; none when the casing is the same from surface to toe (Bob, Dec 14). */
+    const below=[...tally.casing].sort((a,b)=>b.bot-a.bot)[0];
+    const same=(a,b)=>a.od===b.od&&a.wt===b.wt;
+    const above=(xo?tally.casing.filter(c=>c.bot<=xo.top+5&&!same(c,below)).sort((a,b)=>b.bot-a.bot)[0]
+      :ods.length>1?deepest(ods[0]):null)||null;
+    const low=capFor(below.od,below.wt);
+    if(low!=null)de.set('K10',low);
+    const up=above?capFor(above.od,above.wt):null;
+    if(up!=null)de.set('K9',up);
+    if(xo)de.set('K11',xo.top);else if(above)de.set('K11',above.bot);
   }
   // Blaster
   const put=(k,col,first,max)=>B[k].map(x=>x.trim()).filter(Boolean).slice(0,max).forEach((v,i)=>bl.set(col+(first+i),v));
