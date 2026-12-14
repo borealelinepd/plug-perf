@@ -322,6 +322,8 @@ function renderAcid(){
   <tr><td>Minutes left of pumping</td><td class="out" id="aF57"></td></tr>
   <tr><td><b>Speed to use in the Hz</b> <span class="mut" id="aSec"></span></td><td class="out big" id="aSpd"></td></tr>
   <tr><td colspan="2" id="aPlan" style="font-size:13px"></td></tr>
+  <tr><td>If we run the Hz at <span class="mut">(m/min)</span></td><td><input id="aMy" class="n" inputmode="decimal" placeholder="speed"></td></tr>
+  <tr><td>Spacer between acid and ${esc(choice==='Plug Depth'?'plug':'perfs')} at bottom</td><td class="out" id="aMyOut"></td></tr>
   <tr><td class="mut">Sheet's formula (same once in the Hz)</td><td class="out mut" id="aK51"></td></tr>
   <tr><td colspan="2"><h3>Results</h3></td></tr>
   <tr><td>Total vol to plug, with surface iron</td><td class="out" id="aD60"></td></tr>
@@ -344,6 +346,7 @@ function renderAcid(){
   </tbody></table>`;
   for(const el of $('acidBody').querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of $('acidBody').querySelectorAll('[data-now]'))el.remove();
+  const my=$('aMy');my.value=localStorage.getItem('sn:myspd:'+draftKey())||'';my.addEventListener('input',()=>{localStorage.setItem('sn:myspd:'+draftKey(),my.value);calcAcid()});
   $('acidOnce').addEventListener('toggle',e=>localStorage.setItem('sn:acidOnceOpen',e.target.open?'1':'0'));
   calcAcid();
 }
@@ -444,6 +447,19 @@ function calcAcid(){
         (D49!=null?`; ${(volAt(D49)-volAt(acidBot)).toFixed(2)} m³ to the ${choice==='Plug Depth'?'plug':'perfs'}.`:'.')}}
   else say='<span class="mut">Type the current depth and volume behind acid below to see where the tool and acid are.</span>';
   if(D56>0&&!(D54>0))say+=' <span class="warn">Capacity above the crossover (K9) is blank, so nothing above '+fx1(D56)+' m is counted.</span>';
+  /* The other way round: the speed they'll actually run in the Hz -> the spacer left between the acid and the
+     target depth when the tool gets there (the sheet aims for the buffer, K8). Volumes are counted from surface
+     the same way as the sheet's D60, so spacer m³ = D60 − acid − volume behind acid at bottom. */
+  {const my=num($('aMy')&&$('aMy').value);let o='–';
+    if(my>0&&K48!=null&&K49!=null&&tgt!=null&&D67>0){
+      let pumped;
+      if(K48>=hzAt)pumped=(tgt-K48)*D67/my;
+      else{const vr=D64>0?D64:D67,above=Math.max(0,Math.min(D57,hzAt)-K48),mid=hzAt-Math.max(K48,D57);pumped=(D65>0?(vr*above+D67*mid)/D65:0)+(tgt-hzAt)*D67/my}
+      const sp=D60-D52-K49-pumped,head=depthAt(K49+pumped+D52);
+      if(sp>=0)o=`${sp.toFixed(2)} m³ · ${head!=null?Math.round(tgt-head)+' m':''}`+(Math.abs(sp-D53)<0.05?'':` <span class="mut">(aim ${D53} m³)</span>`);
+      else o=`<span class="warn">acid ${(-sp).toFixed(2)} m³ past</span>`;
+    }
+    if($('aMyOut'))$('aMyOut').innerHTML=o;}
   $('wellSay').innerHTML=say;
   $('onceSum').textContent=[D51?'iron '+D51:'',D54?'above '+D54:'',D55?'below '+D55:'',D56?'X/O '+fx1(D56):''].filter(Boolean).join(' · ');
   try{drawWell({plug:D18,xo:D56>0?D56:null,start:isFinite(D68)?D68:null,tool:K48,acidTop,acidBot})}catch(e){$('wellPic').textContent='Well picture: '+e.message}
