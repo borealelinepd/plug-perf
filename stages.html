@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stage notes (try-out)</title>
+<link rel="icon" href="icon-192.png">
+<style>
+/* Same look as the main app: white, black, signal red, one grey. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#1a1a1a);--red:#e4002b;--org:light-dark(#ffe2a8,#4a3500);--ok:#0a7a2f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif}
+header{border-top:8px solid var(--ink);padding:16px max(3vw,14px) 8px}
+h1{font:800 30px/1.1 system-ui;margin:0 0 4px}
+.lede{color:var(--mut);margin:0;max-width:80ch}
+.tag{display:inline-block;background:var(--red);color:#fff;font:700 12px system-ui;padding:2px 8px;vertical-align:middle;margin-left:8px;letter-spacing:.04em}
+main{padding:0 max(3vw,14px) 120px}
+h2{font:800 20px/1.2 system-ui;margin:22px 0 8px;border-top:2px solid var(--ink);padding-top:10px}
+h3{font:700 16px system-ui;margin:16px 0 6px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
+button,.btn{font:600 15px system-ui;min-height:40px;padding:0 14px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:0}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button.small{min-height:32px;padding:0 8px;font-size:13px;border-width:1px}
+button:disabled{opacity:.4;cursor:default}
+input,select,textarea{font:15px system-ui;color:var(--ink);background:var(--bg);border:1px solid var(--mut);min-height:36px;padding:4px 6px;border-radius:0}
+input.e,select.e,textarea.e{background:var(--org)}          /* orange boxes, like the sheet */
+input.chg,textarea.chg,select.chg{outline:2px solid var(--red);outline-offset:-2px}
+input[readonly]{background:var(--soft);border-color:var(--line)}
+input[type=time]{width:120px}input.n{width:90px}input.w{width:220px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.mut{color:var(--mut)}.warn{color:var(--red);font-weight:600}.okc{color:var(--ok);font-weight:600}
+.wells{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.well{border:2px solid var(--ink);padding:6px 12px;cursor:pointer;font-weight:700;display:flex;gap:8px;align-items:center;background:var(--bg);color:var(--ink);min-height:40px}
+.well.on{background:var(--ink);color:var(--bg)}
+.sw{width:14px;height:14px;border:1px solid #0006;display:inline-block}
+.stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px;max-width:1100px}
+.st{border:1px solid var(--mut);padding:4px;text-align:center;cursor:pointer;font-weight:700;background:var(--bg);color:var(--ink);min-height:44px;font-size:15px;line-height:1.1}
+.st small{display:block;font-weight:400;font-size:11px;color:var(--mut)}
+.st.started{background:var(--org)}.st.done{background:var(--ok);color:#fff;border-color:var(--ok)}.st.done small{color:#fff}
+.st.on{outline:3px solid var(--red);outline-offset:1px}
+table.f{border-collapse:collapse;width:100%;max-width:1100px}
+table.f td,table.f th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:middle}
+table.f th{font-size:13px;color:var(--mut);font-weight:600}
+td.lbl{font-weight:600;width:300px}
+table.f td:nth-child(2){white-space:nowrap}
+.now{min-height:32px;padding:0 8px;font-size:13px;border-width:1px;margin-left:4px}
+.x{display:inline-flex;gap:4px;align-items:center;margin-right:12px;white-space:nowrap}
+.x span{color:var(--mut);font-size:14px}
+.link{font-size:12px;color:var(--mut);display:block}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:4px 24px;max-width:1100px}
+.fld{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.fld label{flex:0 0 190px;font-weight:600;font-size:15px}
+/* the always-there bar at the bottom */
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:3px solid var(--ink);padding:8px max(3vw,14px);display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:7}
+.dock .msg{flex:1 1 200px;font-size:14px}
+/* side drawers: acid calculator, blaster info */
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--bg);border-left:3px solid var(--ink);box-shadow:-8px 0 30px #0004;overflow:auto;padding:14px 16px 90px;transform:translateX(105%);transition:transform .18s;z-index:6}
+.drawer.open{transform:none}
+.drawer h2{margin-top:0;border:0;padding:0;display:flex;justify-content:space-between;align-items:center}
+.calc td{padding:3px 6px;border-bottom:1px solid var(--line)}
+.calc td:first-child{width:62%}
+.calc .out{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.calc .big{font-size:22px;color:var(--red)}
+.calc input{width:110px}
+.bl{font-size:12px;border-collapse:collapse}
+.bl td,.bl th{border:1px solid var(--line);padding:2px 4px;white-space:nowrap}
+.bl th{background:var(--soft)}
+.bl tr.zero{color:var(--mut)}
+#empty{max-width:70ch}
+textarea{width:100%;max-width:1100px;min-height:110px}
+</style></head>
+<body>
+<header>
+  <h1>Stage notes <span class="tag">TRY-OUT</span></h1>
+  <p class="lede">Pick a well, pick a stage, fill it in like the stage sheet. When the stage is done, save it into the well's notes workbook. The live app is not changed by this page.</p>
+</header>
+<main>
+  <h2>1 · Wells</h2>
+  <div class="wells" id="wells"></div>
+  <div class="row">
+    <button class="pri" id="openBtn">Open well notes…</button>
+    <input type="file" id="openFile" accept=".xlsx" multiple hidden>
+    <span class="mut" id="openMsg">Open the notes workbook for each well (the .xlsx from the job folder). Several at once is fine.</span>
+  </div>
+  <div id="recent" class="row"></div>
+
+  <div id="stagePick" hidden>
+    <h2>2 · Stage</h2>
+    <p class="mut" style="margin:0 0 6px">Orange = started, green = done (wireline at surface time filled in).</p>
+    <div class="stages" id="stages"></div>
+  </div>
+
+  <div id="form" hidden></div>
+  <p id="empty" class="mut"></p>
+</main>
+
+<div class="dock" id="dock" hidden>
+  <button id="acidBtn">Acid calculator</button>
+  <button id="blBtn">Blaster info</button>
+  <span class="msg" id="dockMsg"></span>
+  <button id="saveFileBtn" class="pri" hidden>Stage complete – save into workbook</button>
+  <button id="saveDlBtn" class="pri">Stage complete – save a copy</button>
+  <button id="sendBtn" hidden>Send…</button>
+</div>
+
+<aside class="drawer" id="acid" aria-label="Acid calculator">
+  <h2>Acid calculator <button class="small" data-close="acid">Close ✕</button></h2>
+  <div id="acidBody"></div>
+</aside>
+<aside class="drawer" id="blaster" aria-label="Blaster info">
+  <h2>Blaster info <button class="small" data-close="blaster">Close ✕</button></h2>
+  <div id="blBody"></div>
+</aside>
+
+<script src="jszip.min.js"></script>
+<script src="stages.js"></script>
+</body></html>
