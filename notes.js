@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='30';
+window.NOTES_VER='31';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -13,7 +13,7 @@ const COL_ORDER=['Orange','Blue','Green','Magenta','Teal','Red','Purple','Gold',
 const colourOf=n=>{const c=COLOURS.find(x=>x[0]===n)||COLOURS[6];return {name:c[0],bg:c[1],fg:c[2]}};
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
-const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rxname','rcname'];
+const FIELDS=['wUwi','wSurf','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rxname','rcname'];
 const LAY={'12':{per:12,nst:120,file:'notes-7.9.6.xlsx',label:'7.9.6 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.2-20-guns.xlsx',label:'7.8.2 (20 guns)',cons:true,coll:796,mk:9}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const CL=()=>lay().coll,MK=()=>lay().mk;   // collars / markers the notes version holds
@@ -30,6 +30,32 @@ function uwiIn(t){
   const [l,s,tw,r,mer]=p,L=l.padStart(2,'0'),S=s.padStart(2,'0');
   const base=`${L}-${S}-${tw.padStart(3,'0')}-${r.padStart(2,'0')}W${mer}`;
   return {pre,base,full:pre?`${pre}/${base}/${(ev||'0').padStart(2,'0')}`:base,short:(pre?pre+'/':'')+`${L}-${S}`,mer:+mer};
+}
+/* Surface location of the pad: the LSD the wells are drilled from, the same for every well on it.
+   Only taken from a labelled field: "DLS Surface Hole Location" (AER survey), "Surf Loc:" (WellView),
+   "Surface Legal Location" (WellView export, value in the cell below), "SITE :" / "Padsite:" (survey
+   header), "Surface:" (drilling tally), "PAD 16-17-062-24W5" (datapack). Never a UWI. */
+const RS=/^\s*[:,]?\s*(?:pad\s*site\s*:?\s*)?(\d{1,2}(?:\s*(?:&|and)\s*\d{1,2})?)-(\d{1,2})-(\d{2,3})-(\d{1,2}) ?W ?([1-6])(?:M\b|\b)(?!\s*\/)/i;
+const SLAB=/surface\s*(?:hole\s*)?(?:legal\s*)?loc(?:ation)?|surf\.?\s*loc|pad\s*site|^\W*(?:h\s+)?site\b|\bsurface(?=\s*:)|^\W*pad\b/i;
+function surfFmt(m){return m[1].split(/\s*(?:&|and)\s*/i).map(x=>x.padStart(2,'0')).join(' & ')+`-${m[2].padStart(2,'0')}-${m[3].padStart(3,'0')}-${m[4].padStart(2,'0')}W${m[5]}`}
+function surfIn(g){
+  const out=[];
+  for(let i=0;i<Math.min(g.length,60);i++){const r=g[i].map(c=>String(c??''));
+    for(let k=0;k<r.length;k++){const L=r[k].match(SLAB);if(!L)continue;
+      const after=r[k].slice(L.index+L[0].length)+' '+r.slice(k+1,k+3).filter(c=>c.trim()).join(' ');
+      let m=after.match(RS);
+      if(!m&&!r[k].slice(L.index+L[0].length).trim()&&g[i+1])m=String(g[i+1][k]??'').match(RS);   // heading with the value below it
+      if(m)out.push(surfFmt(m))}}
+  return out;
+}
+function majority(v){const e=Object.entries(v).sort((a,b)=>b[1]-a[1]);return e.length&&(e.length===1||e[0][1]>e[1][1])?e[0][0]:''}
+function surfOfWell(w,padLocOf){
+  const ps=[...w.parts].sort((a,b)=>(a.kind==='survey'?0:1)-(b.kind==='survey'?0:1));
+  const votes={};
+  for(const p of ps){if(p.surf===undefined)p.surf=[...new Set(p.sheets.flatMap(x=>surfIn(x.grid)))];p.surf.forEach(v=>votes[v]=(votes[v]||0)+1)}
+  if(Object.keys(votes).length)return majority(votes);   // one vote per file; a tie leaves it blank
+  const pl=w.parts.map(p=>p.uwi).find(padLocOf);   // a bare location every well on the pad shares
+  return pl?pl.base:null;
 }
 function uwiNearLabel(g){
   for(let i=0;i<Math.min(g.length,80);i++){if(g[i].some(c=>/\buwi\b/i.test(String(c)))){const u=uwiIn(g[i].join(' '))||(g[i+1]&&uwiIn(g[i+1].join(' ')));if(u)return u}}
@@ -327,8 +353,14 @@ function regroup(){
     else if(!w.dirty.wUwi)w.vals.wUwi='';
     if(!w.dirty.wProv&&w.survey&&w.survey.lon!=null&&w.survey.lon<-120.0)w.vals.wProv='British Columbia';   // west of 120°W
     if(w.survey&&w.survey.company&&!w.dirty.wCo)w.vals.wCo=w.survey.company;
+    w.surfFound=surfOfWell(w,padLoc);
     if(!w.dirty.wVer){const mx=Math.max(0,...w.state.stages.map(x=>x.perfs.length)),hi=Math.max(0,...w.state.stages.map(x=>x.n));w.vals.wVer=mx>12&&hi<=50?'20':'12'}
   }
+  /* Surface location is the pad's, the same on every well: a well whose own files give none (or tie)
+     takes the one most of the other wells found. A tie between wells leaves it blank. */
+  {const v={};wells.forEach(w=>{if(w.surfFound)v[w.surfFound]=(v[w.surfFound]||0)+1});const pad=majority(v);
+   wells.forEach(w=>{if(!w.surfFound)w.surfFound=null});
+   for(const w of wells){if(!w.dirty.wSurf)w.vals.wSurf=w.surfFound!=null?w.surfFound:pad;delete w.surfFound}}
   {const used=new Set(wells.map(w=>w.vals.wCol).filter(Boolean));for(const w of wells)if(!w.vals.wCol){const c=COL_ORDER.find(x=>!used.has(x))||'Orange';w.vals.wCol=c;used.add(c)}}
   building=false;
   const i=wells.findIndex(w=>w.key===prevKey);
@@ -578,7 +610,7 @@ async function buildWorkbook(){
   const txt=id=>$(id).value.trim();
   if(txt('wCo'))de.set('E1',txt('wCo'));
   if(txt('wName')){de.set('E2',txt('wName'));de.set('E3',txt('wName'))}
-  if(txt('wUwi'))de.set('J1',txt('wUwi'));
+  if(txt('wSurf'))de.set('J1',txt('wSurf'));   /* Location = the pad's surface LSD, not the UWI */
   de.set('J2',$('wProv').value);
   de.set('B2',colourOf($('wCol').value).name);   // Well Color: the notes' rules colour every sheet from this
   const sp=shotPlan();
