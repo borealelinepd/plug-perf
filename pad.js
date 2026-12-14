@@ -12,17 +12,16 @@ const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+Stri
 const ago=t=>{if(!t)return '';const s=Math.round((Date.now()-t)/1000);return s<60?'just now':s<3600?Math.round(s/60)+' min ago':Math.round(s/3600)+' h ago'};
 const COLOURS={Red:'#FF0000',Green:'#009900',Blue:'#0000FF',Yellow:'#FFFF00',Cyan:'#00FFFF',Magenta:'#FF00FF',Orange:'#FFA500',Purple:'#800080',Lime:'#00FF00',Pink:'#FFC0CB',Brown:'#A52A2A',Gray:'#595959',Gold:'#FFD700',Teal:'#008080',Navy:'#000080'};
 
-/* The run times, in the stage sheet's order. cell = the Stage sheet cell (7.9.6; perfs/POOH move down by
-   the extra perf rows in 7.8.2) for when each unit writes them into its own workbook. */
-const TIMES=[['ready','E-line ready for next run','B8'],['lub','Pick up lubricator, install onto wellhead','B9'],
-  ['ptest','Pressure test lubricator','B10'],['rih','Open master, RIH','B11'],['sw100','Switch test @ 100 m','B12'],
-  ['swkop','Switch test @ KOP','B13'],['pumpin','Kick in fluid pump','B14'],['pumpout','Kicked out pumps','B17'],
-  ['plug','Set bridge plug','B18']];
-const TAIL=[['pooh','Start POOH','B33'],['surf','Close master, bleed off (WL at surface)','B34'],['lay','Lay down lubricator / prepare next run','B35']];
-function timeRows(st){
-  const r=TIMES.filter(t=>t[0]!=='plug'||st.plug);
-  (st.perfs||[]).forEach((d,i)=>r.push(['p'+(i+1),'Perf '+(i+1)+' fired','B'+(21+i),d]));
-  return r.concat(TAIL);
+/* The run times, in the stage sheet's order. Everything shared about a stage is keyed by its Stage sheet cell
+   (B8 etc.), so each unit's form and workbook take the other unit's entries straight in. Perf and POOH rows sit
+   lower by the extra perf rows in the 20-gun notes (sh = perf rows - 12). */
+function timeRows(st,nPerf){
+  const sh=(nPerf||12)-12;
+  const r=[['B8','E-line ready for next run'],['B9','Pick up lubricator, install onto wellhead'],['B10','Pressure test lubricator'],['B11','Open master, RIH'],
+    ['B12','Switch test @ 100 m'],['B13','Switch test @ KOP'],['B14','Kick in fluid pump'],['B17','Kicked out pumps']];
+  if(st.plug)r.push(['B18','Set bridge plug',st.plug]);
+  (st.perfs||[]).forEach((d,i)=>r.push(['B'+(21+i),'Perf '+(i+1)+' fired',d]));
+  return r.concat([['B'+(33+sh),'Start POOH'],['B'+(34+sh),'Close master, bleed off (WL at surface)'],['B'+(35+sh),'Lay down lubricator / prepare next run']]);
 }
 
 /* ---------- state ---------- */
@@ -138,16 +137,23 @@ function render(){
   renderStage();
 }
 
+/* The well's own notes workbook, if this unit has opened it: then the stage shows the full stage-sheet form,
+   acid calculator and blasters log (stages.js), and saves into that workbook. */
+const SN=window.SN;
+const bookFor=wl=>SN&&SN.books.find(b=>b.name===wl.file||b.well===wl.name)||null;
+let applying=false;
 function renderStage(){
-  const box=$('stageBox');if(!sel||!pad){box.hidden=true;box.dataset.sig='';return}box.hidden=false;
+  const box=$('stageBox');
+  if(!sel||!pad){box.hidden=true;box.dataset.sig='';$('bookBar').hidden=true;if(SN&&SN.cur)SN.selectBook(null);return}
+  box.hidden=false;
   const wl=pad.wells[sel.w],st=wl.stages.find(s=>s.n===sel.n);
   const rs=runsOf(sel.w,sel.n),cur=rs.length?rs[rs.length-1]:null,k=cur&&cur[0],r=cur&&cur[1];
-  const mine=r&&r.status==='working'&&r.unit===unit&&r.by===user.email;
-  /* while you're typing in your own stage, an update (yours coming back, or the other unit's elsewhere) doesn't redraw it */
-  const sig=[sel.w,sel.n,k,r&&r.status,r&&r.unit,mine].join('|');
-  if(mine&&box.dataset.sig===sig)return;box.dataset.sig=sig;
-  /* keep what's being typed in this box if the update came from the other unit */
-  const focus=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.t;
+  const mine=!!(r&&r.status==='working'&&r.unit===unit&&r.by===user.email);
+  const book=viewOnly()?null:bookFor(wl);
+  const t=Object.assign({},r&&r.t||{},mine&&pend[k]||{}),tu=r&&r.tu||{};
+  /* while you type in your own stage (no workbook), an update coming back doesn't redraw the boxes */
+  const sig=[sel.w,sel.n,k,r&&r.status,r&&r.unit,mine,!!book].join('|');
+  const same=box.dataset.sig===sig;box.dataset.sig=sig;
   let head,btns='';
   if(!r){head='<span class="mut">Nobody has taken this stage yet.</span>';if(!viewOnly())btns='<button class="pri" id="takeBtn">Start this stage</button>'}
   else if(r.status==='working'){head=`<b class="pill work">${esc(r.unit)} working</b> <span class="mut">${esc(r.by)} · ${ago(r.at)}</span>`;
@@ -155,26 +161,46 @@ function renderStage(){
     else if(!viewOnly())btns='<button id="forceBtn">Take over…</button> <span class="mut small">only if '+esc(r.unit)+' can\'t carry on (asks for a reason)</span>';}
   else if(r.status==='handoff'){head=`<b class="pill hand">Handed off by ${esc(r.unit)}</b> <span class="mut">${ago(r.at)} · reason: ${esc(r.reason)}</span>`;if(!viewOnly())btns='<button class="pri" id="overBtn">Take over</button>'}
   else head=`<b class="pill done">Done</b> <span class="mut">${esc(r.unit)} · ${esc(r.by)} · ${r.doneAt?new Date(r.doneAt).toLocaleString():''}</span>`;
-  const t=Object.assign({},r&&r.t||{},mine?pend[k]||{}:{}),tu=r&&r.tu||{};
-  const rows=timeRows(st).map(([key,lab,cell,depth])=>{
-    const v=t[key]||'',who=tu[key]&&tu[key]!==(r&&r.unit)?` <span class="mut small">(${esc(tu[key])})</span>`:'';
-    return `<tr><td class="lbl">${esc(lab)}${depth?` <span class="mut">${fx1(depth)}</span>`:''}${key==='plug'&&st.plug?` <span class="mut">${fx1(st.plug)}</span>`:''}</td><td>${mine?`<input type="time" data-t="${key}" value="${esc(v)}"><button class="small now" data-now="${key}">Now</button>`:`<span class="tv">${esc(v)||'<span class="mut">–</span>'}</span>`}${who}</td></tr>`}).join('');
   const log=(r&&r.log||[]).map(l=>`<li>${new Date(l.at).toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})} · ${esc(l.unit)} · ${esc(l.what)}${l.reason?' – '+esc(l.reason):''}</li>`).join('');
-  box.innerHTML=`<h2><span class="sw" style="background:${esc(wl.colour)}"></span>${esc(wl.name)} – Stage ${sel.n}${r&&r.r>1?' ('+r.r+')':''}</h2>
-    <div class="row">${head}</div><div class="row">${btns}</div>
-    ${mine?'<p class="mut small" id="saveMsg"></p>':''}
-    <div class="row"><label>Date ${mine?`<input type="date" data-t="date" value="${esc(t.date||'')}">`:`<b>${esc(t.date||'–')}</b>`}</label></div>
-    <table class="f"><tbody>${rows}</tbody></table>
-    ${log?`<h3>History</h3><ul class="log">${log}</ul>`:''}`;
+  const headHtml=`<h2><span class="sw" style="background:${esc(wl.colour)}"></span>${esc(wl.name)} – Stage ${sel.n}${r&&r.r>1?' ('+r.r+')':''}</h2>
+    <div class="row">${head}</div><div class="row">${btns}</div>${mine?'<p class="mut small" id="saveMsg"></p>':''}`;
+  if(book){
+    box.innerHTML=headHtml+(log?`<details><summary class="small">History</summary><ul class="log">${log}</ul></details>`:'');
+    $('bookBar').hidden=true;
+    (async()=>{
+      if(SN.cur!==book||SN.stage!==sel.n){SN.selectBook(book);await SN.openStage(sel.n)}
+      applying=true;try{SN.putValues('Stage '+sel.n,Object.fromEntries(Object.entries(r&&r.t||{}).filter(([ref])=>!(mine&&pend[k]&&ref in pend[k]))))}finally{applying=false}
+      SN.setReadOnly(!mine);
+    })();
+  }else{
+    if(SN&&SN.cur)SN.selectBook(null);
+    $('bookBar').hidden=viewOnly();
+    $('bookMsg').innerHTML='Open <b>'+esc(wl.file||wl.name)+'</b> (this unit\'s own copy) for the full stage sheet, the <b>acid calculator</b> and the <b>blasters log</b>, saved into your workbook as you go.';
+    if(mine&&same)return;
+    const focus=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.t;
+    const rows=timeRows(st,wl.nPerf).map(([ref,lab,depth])=>{
+      const v=t[ref]||'',who=tu[ref]&&r&&tu[ref]!==r.unit?` <span class="mut small">(${esc(tu[ref])})</span>`:'';
+      return `<tr><td class="lbl">${esc(lab)}${depth?` <span class="mut">${fx1(depth)}</span>`:''}</td><td>${mine?`<input type="time" data-t="${ref}" value="${esc(v)}"><button class="small now" data-now="${ref}">Now</button>`:`<span class="tv">${esc(v)||'<span class="mut">–</span>'}</span>`}${who}</td></tr>`}).join('');
+    box.innerHTML=headHtml+`<div class="row"><label>Date ${mine?`<input type="date" data-t="C5" value="${esc(t.C5||'')}">`:`<b>${esc(t.C5||'–')}</b>`}</label></div>
+      <table class="f"><tbody>${rows}</tbody></table>${log?`<h3>History</h3><ul class="log">${log}</ul>`:''}`;
+    for(const i of box.querySelectorAll('input[data-t]')){i.addEventListener('input',()=>queue(k,i.dataset.t,i.value));i.addEventListener('change',()=>queue(k,i.dataset.t,i.value))}
+    for(const b of box.querySelectorAll('[data-now]'))b.onclick=()=>{const i=box.querySelector(`input[data-t="${b.dataset.now}"]`);i.value=hm(new Date());queue(k,i.dataset.t,i.value);const d=box.querySelector('input[data-t=C5]');if(d&&!d.value){d.value=ymd(new Date());queue(k,'C5',d.value)}};
+    if(focus){const i=box.querySelector(`input[data-t="${focus}"]`);if(i)i.focus()}
+  }
   const on=(id,f)=>{if($(id))$(id).onclick=f};
   on('takeBtn',()=>claim(null));on('overBtn',()=>claim('take'));on('forceBtn',()=>{const why=prompt('Why are you taking over from '+r.unit+'?');if(why)claim('force',why)});
   on('handBtn',()=>{const why=prompt('Reason for handing off (the other unit sees this):');if(why)setStatus('handoff',why)});
   on('doneBtn',()=>{if(confirm('Mark Stage '+sel.n+' done? It becomes read-only for everyone.'))setStatus('done')});
-  for(const i of box.querySelectorAll('input[data-t]')){i.addEventListener('input',()=>queue(k,i.dataset.t,i.value));i.addEventListener('change',()=>queue(k,i.dataset.t,i.value))}
-  for(const b of box.querySelectorAll('[data-now]'))b.onclick=()=>{const i=box.querySelector(`input[data-t="${b.dataset.now}"]`);i.value=hm(new Date());queue(k,i.dataset.t,i.value);const d=box.querySelector('input[data-t=date]');if(d&&!d.value){d.value=ymd(new Date());queue(k,'date',d.value)}};
-  if(focus){const i=box.querySelector(`input[data-t="${focus}"]`);if(i)i.focus()}
   saveMsg();
 }
+/* typing in the full stage form: share this stage's cells (not Data Entry: acid inputs stay in each unit's workbook) */
+if(SN)SN.onBooks=()=>{if(pad){$('stageBox').dataset.sig='';render()}};
+if(SN)SN.onEdit=el=>{
+  if(applying||!sel||!pad)return;
+  const c=el.dataset.c||'',pre='Stage '+sel.n+'!';if(!c.startsWith(pre))return;
+  const rs=runsOf(sel.w,sel.n),cur=rs[rs.length-1];if(!cur)return;const [k,r]=cur;
+  if(r.status==='working'&&r.unit===unit&&r.by===user.email)queue(k,c.slice(pre.length),el.value);
+};
 
 /* ---------- lock: take, hand off, take over, done ---------- */
 async function claim(how,why){
@@ -195,6 +221,8 @@ async function claim(how,why){
 async function setStatus(status,why){
   const rs=runsOf(sel.w,sel.n),[k,r]=rs[rs.length-1];
   await flush();
+  /* Done with the workbook open: save the stage into it too */
+  if(status==='done'&&SN&&SN.cur&&SN.stage===sel.n)try{await SN.save(!!SN.cur.handle)}catch(e){}
   try{await S.tx(padId,p=>{const x=p.runs[k];if(x.status!=='working'||x.unit!==unit)throw new Error('You no longer hold this stage ('+x.unit+' '+x.status+').');
     const now=Date.now(),u={['runs.'+k+'.status']:status,['runs.'+k+'.at']:now,['runs.'+k+'.reason']:why||'',['runs.'+k+'.log']:[...(x.log||[]),{at:now,unit,what:status==='done'?'done':'handed off',reason:why||''}]};
     if(status==='done')u['runs.'+k+'.doneAt']=now;return u})}catch(e){alert(e.message)}
@@ -224,7 +252,7 @@ function saveMsg(){const el=$('saveMsg');if(!el)return;
 setInterval(saveMsg,1000);
 addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 /* Ctrl+Shift+; = the time now, Ctrl+; = today, like Excel */
-addEventListener('keydown',e=>{const el=document.activeElement;if(!e.ctrlKey||!el||!el.dataset||!el.dataset.t)return;
+addEventListener('keydown',e=>{const el=document.activeElement;if(!e.ctrlKey||!el||!el.dataset||!el.dataset.t||el.dataset.c)return;
   if(e.key===':'||(e.key===';'&&e.shiftKey)){if(el.type==='time'){el.value=hm(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}}
   else if(e.key===';'&&el.type==='date'){el.value=ymd(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}});
 
