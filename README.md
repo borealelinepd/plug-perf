@@ -9,7 +9,7 @@ Live at https://borealelinepd.github.io/plug-perf/
 
 ## Notes versions
 - `notes-7.9.6.xlsx` — Boreal Notes 7.9.6 (default, 12 guns): **120 stages** (Stage 1–120 tabs, offset pages 1I2…119I120, Data Entry blocks to row 1565, Notepad lines to row 1685, Blaster totals over Stage 1:Stage 120), **1000 collars** (Collars!B4:B1003, Notepad collar lines H19:K1018) and **15 markers** (Collars!M4:M33, Notepad marker lines H4:K18, Deviation sheet C3:C17). Same cells as 7.9.4; 7.9.6 fixes the Collars column D counter and speeds up the offset pages' collar and marker lookups (helper cells U3:V4).
-- `notes-7.8.2-20-guns.xlsx` — Boreal Notes 7.8.2 for 20 guns: 50 stages, Plug + Perf 1–20 per stage. Same cells as 7.8.1 except the “Run witnessed by” line and the consultants list (Blaster F2:F14) are gone, so the app doesn't write consultants into it; comment box is B46:L50
+- `notes-7.8.2-20-guns.xlsx` — Boreal Notes 7.8.2 for 20 guns: 50 stages, Plug + Perf 1–20 per stage. Built from 7.8.1 (which keeps the consultants list Blaster F1:F14 and the “Run witnessed by” dropdown, stage sheets E45:I45; comment box B47:L50) plus the two 7.8.2 changes: the Collars column D counter fix and the faster offset-page collar lookups (helper cells U4:V4). `tools/patch-7.8.2.py` rebuilds it.
 
 Picked per well under Well details; the 20-gun version is chosen automatically when a stage has more than 12 perfs.
 
@@ -21,7 +21,7 @@ Picked per well under Well details; the 20-gun version is chosen automatically w
 | Well name / UWI / company / province | Data Entry E2 + E3, J1, E1, J2 |
 | Casing tally | Collars B4:B1003 (top of every piece run; B4:B799 in the 20-gun 7.8.2), Markers M4:M33 for 15 markers (M4:M21, 9 markers in 7.8.2) — top + bottom, shallowest = Marker 1 |
 | Directional survey | Collars O5:O9 — closest survey station to 30/45/60/75/90°, whole metres |
-| Blaster section | Blaster A5:A14 (blaster in charge), B5:B14 (crew), F2:F14 (consultants, 7.9.6 only), C5 (shooting software), A29:B37 (guns + EQ kg) |
+| Blaster section | Blaster A5:A14 (blaster in charge), B5:B14 (crew), F2:F14 (consultants), C5 (shooting software), A29:B37 (guns + EQ kg) |
 
 Text files (same as the “copy to Notepad” columns, empty/0 rows removed):
 - `<well> perfs.txt` — Data Entry G:J: `Stage n`, then `open XHASH plug−0.5 plug+0.5`, `open CHASH perf perf+0.5` (tab separated, Windows line endings)
