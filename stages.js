@@ -265,19 +265,19 @@ function renderForm(){
   for(const el of f.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of f.querySelectorAll('[data-now]'))el.onclick=()=>{const i=el.previousElementSibling,d=new Date();i.value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');changed({target:i})};
   $('saveFileBtn').hidden=!b.handle;
-  $('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
+  $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
   dockMsg();renderAcid();renderBlaster();renderSend();
 }
 function changed(e){
   const el=e.target;el.classList.toggle('chg',el.value!==el.dataset.o);
-  saveDraft();dockMsg();
+  saveDraft();dockMsg();scheduleAuto();
   if($('acid').classList.contains('open'))calcAcid();
   if($('blaster').classList.contains('open'))renderBlaster();
 }
 const allInputs=()=>[...document.querySelectorAll('[data-c]')];
 const dirty=()=>allInputs().filter(el=>el.value!==el.dataset.o);
-function dockMsg(){const n=dirty().length;$('dockMsg').innerHTML=n?`<b>${n}</b> change${n>1?'s':''} not saved yet (kept on this computer until you save)`:'<span class="mut">No changes yet.</span>'}
+function dockMsg(){const n=dirty().length;$('dockMsg').innerHTML=n?`<b>${n}</b> change${n>1?'s':''} not in the workbook yet (kept on this computer${cur&&cur.handle?', saving shortly':' – Ctrl+S to save'})`:(cur&&cur.handle?'<span class="mut">Saves itself into '+esc(cur.name)+' as you go. Ctrl+S saves now.</span>':'<span class="mut">Opened as a copy, so it can\'t save itself: Ctrl+S or the red button downloads the workbook. Open it with Edge or Chrome\'s Open button to save straight into the file.</span>')}
 
 /* Unsaved typing is kept in the browser, so closing the tab mid-stage loses nothing. */
 const draftKey=()=>cur&&stage?'sn:'+cur.name+':'+stage:null;
@@ -413,7 +413,7 @@ function renderBlaster(){
 }
 
 /* ---------- saving ---------- */
-function edits(){
+function edits(withPaste=true){
   const out={};
   for(const el of dirty()){
     const [sh,ref]=splitC(el.dataset.c),k=el.dataset.k,v=el.value.trim();
@@ -422,7 +422,7 @@ function edits(){
   }
   /* blaster's pasted info goes under the comments */
   const pasted=(localStorage.getItem('snbl:'+draftKey())||'').trim();
-  if(pasted){const S='Stage '+stage,ref='B'+cur.L.com,ta=document.querySelector(`textarea[data-c="${CSS.escape(S+'!'+ref)}"]`);
+  if(pasted&&withPaste){const S='Stage '+stage,ref='B'+cur.L.com,ta=document.querySelector(`textarea[data-c="${CSS.escape(S+'!'+ref)}"]`);
     const base=ta?ta.value.trim():'';if(!base.includes(pasted)){(out[S]=out[S]||new Map()).set(ref,(base?base+'\n':'')+'Blaster info:\n'+pasted)}}
   return out;
 }
@@ -465,31 +465,71 @@ async function apply(bytes,ed){
   const out=await zip.generateAsync({type:'uint8array',compression:'DEFLATE',mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
   return {out,skipped};
 }
-async function save(toFile){
-  const ed=edits(),n=Object.values(ed).reduce((s,m)=>s+m.size,0);
-  if(!n){$('dockMsg').innerHTML='<span class="mut">Nothing changed on this stage.</span>';}
+let busy=false,autoT=null;
+/* quiet = the automatic save: writes into the file without redrawing the form, so typing isn't interrupted. */
+async function save(toFile,quiet=false){
+  if(busy||!cur||!stage)return;
+  const ed=edits(!quiet),n=Object.values(ed).reduce((s,m)=>s+m.size,0);
+  if(quiet&&!n)return;
+  if(!n){$('dockMsg').innerHTML='<span class="mut">Nothing changed on this stage.</span>'}
+  busy=true;clearTimeout(autoT);
   const btns=[$('saveFileBtn'),$('saveDlBtn')];btns.forEach(b=>b.disabled=true);
+  const sentVals=new Map(dirty().map(el=>[el,el.value]));
   try{
     let bytes=cur.bytes,note='';
-    /* Re-read the file just before writing: if someone else saved it in the meantime, this stage's
-       entries go into their newer copy instead of overwriting it with ours. */
-    if(cur.handle){const f=await cur.handle.getFile();if(f.lastModified!==cur.lastMod){bytes=await f.arrayBuffer();note=' The file had changed since you opened it – your entries were added to the newer copy.'}}
+    /* Re-read the file just before writing, so nothing saved into it meanwhile is lost. */
+    if(cur.handle){const f=await cur.handle.getFile();if(f.lastModified!==cur.lastMod){bytes=await f.arrayBuffer();note=' The file had changed since it was opened – your entries were added to the newer copy.'}}
     const {out,skipped}=await apply(bytes,ed);
     if(toFile&&cur.handle){const w=await cur.handle.createWritable();await w.write(out);await w.close()}
     else download(out,cur.name);
     const f=cur.handle?await cur.handle.getFile():null;
     const nb=await loadBook(out.buffer,cur.name,cur.handle,f?f.lastModified:0);
-    const i=books.indexOf(cur);books[i]=nb;cur=nb;
-    localStorage.removeItem(draftKey());localStorage.removeItem('snbl:'+draftKey());
-    const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);renderForm();
-    for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===keep);
+    const i=books.indexOf(cur);books[i]=nb;cur=nb;await sheet(cur,'Stage '+stage);
     lastOut=new File([out],cur.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-    $('shareBtn').hidden=false;
-    $('dockMsg').innerHTML=`<span class="okc">Stage ${keep} saved ${toFile?'into '+esc(cur.name):'– copy downloaded as '+esc(cur.name)} (${n} cell${n===1?'':'s'}).</span>`+esc(note)+
-      (skipped.length?` <span class="warn">Not written (shared formula in the sheet): ${esc(skipped.join(', '))}</span>`:'');
+    const t=new Date(),hm=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
+    const tail=esc(note)+(skipped.length?` <span class="warn">Not written (shared formula in the sheet): ${esc(skipped.join(', '))}</span>`:'');
+    if(quiet){
+      /* what was saved is no longer "changed"; anything typed during the save stays changed */
+      for(const [el,v] of sentVals)if(el.value===v){el.dataset.o=v;el.classList.remove('chg')}
+      saveDraft();const st=$('st'+stage);if(st)st.className='st '+status(cur,stage)+' on';
+      $('shareBtn').hidden=false;dockMsg();
+      $('dockMsg').innerHTML=`<span class="okc">Saved into ${esc(cur.name)} at ${hm}.</span> `+(dirty().length?$('dockMsg').innerHTML:'')+tail;
+    }else{
+      localStorage.removeItem(draftKey());localStorage.removeItem('snbl:'+draftKey());
+      const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);renderForm();
+      for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===keep);
+      $('shareBtn').hidden=false;
+      $('dockMsg').innerHTML=`<span class="okc">Stage ${keep} saved ${toFile?'into '+esc(cur.name):'– copy downloaded as '+esc(cur.name)} at ${hm}.</span>`+tail;
+    }
   }catch(e){$('dockMsg').innerHTML='<span class="warn">Not saved: '+esc(e.message||e)+'</span>'}
-  finally{btns.forEach(b=>b.disabled=false)}
+  finally{busy=false;btns.forEach(b=>b.disabled=false)}
 }
+/* Save into the workbook on its own: 30 s after the last entry, and at least once a minute while typing.
+   Only when the workbook was opened from its folder (Edge/Chrome), since otherwise every save is a new download. */
+let firstDirty=0;
+function scheduleAuto(){
+  if(!cur||!cur.handle)return;
+  if(!dirty().length){firstDirty=0;return}
+  if(!firstDirty)firstDirty=Date.now();
+  clearTimeout(autoT);
+  const wait=Math.max(0,Math.min(30000,60000-(Date.now()-firstDirty)));
+  autoT=setTimeout(async()=>{firstDirty=0;await save(true,true)},wait);
+}
+/* Ctrl+; = today's date, Ctrl+Shift+; (Ctrl+:) = the time now, like Excel. A date box always takes the date
+   and a time box the time; a text box (comments) gets it typed in where the cursor is. */
+addEventListener('keydown',e=>{
+  if(!(e.ctrlKey||e.metaKey)||e.altKey||e.code!=='Semicolon')return;
+  const el=document.activeElement;if(!el||!el.dataset||!el.dataset.c)return;
+  e.preventDefault();
+  const d=new Date(),p2=n=>String(n).padStart(2,'0'),hm=p2(d.getHours())+':'+p2(d.getMinutes());
+  const ymd=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
+  if(el.type==='time')el.value=hm;
+  else if(el.type==='date')el.value=ymd;
+  else{const ins=e.shiftKey?hm:(d.getMonth()+1)+'/'+d.getDate()+'/'+d.getFullYear();const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;el.value=el.value.slice(0,a)+ins+el.value.slice(b);el.selectionStart=el.selectionEnd=a+ins.length}
+  changed({target:el});
+});
+/* Ctrl+S saves now, like Excel */
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();if(cur&&stage)save(!!cur.handle)}});
 function download(bytes,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)}
 $('saveFileBtn').onclick=()=>save(true);
 $('saveDlBtn').onclick=()=>save(false);
