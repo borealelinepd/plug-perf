@@ -190,7 +190,7 @@ async function openStage(n){
 }
 function renderForm(){
   const f=$('form');$('dock').hidden=!(cur&&stage);f.hidden=!(cur&&stage);
-  closeDrawers();lastOut=null;$('sendBtn').hidden=true;
+  closeDrawers();lastOut=null;$('sendBtn').hidden=true;$('shareBtn').hidden=true;
   if(!cur||!stage){f.innerHTML='';return}
   const b=cur,L=b.L,S='Stage '+stage,sh=L.sh,info=stageInfo(b,stage);
   const t=(r,lab,extra='')=>`<tr><td class="lbl">${esc(lab)}</td><td>${inp(S,'B'+r,'time')}</td><td>${extra}</td></tr>`;
@@ -484,7 +484,7 @@ async function save(toFile){
     const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);renderForm();
     for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===keep);
     lastOut=new File([out],cur.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
-    $('sendBtn').hidden=false;
+    $('sendBtn').hidden=false;$('shareBtn').hidden=false;
     $('dockMsg').innerHTML=`<span class="okc">Stage ${keep} saved ${toFile?'into '+esc(cur.name):'– copy downloaded as '+esc(cur.name)} (${n} cell${n===1?'':'s'}).</span>`+esc(note)+
       (skipped.length?` <span class="warn">Not written (shared formula in the sheet): ${esc(skipped.join(', '))}</span>`:'');
   }catch(e){$('dockMsg').innerHTML='<span class="warn">Not saved: '+esc(e.message||e)+'</span>'}
@@ -495,12 +495,21 @@ $('saveFileBtn').onclick=()=>save(true);
 $('saveDlBtn').onclick=()=>save(false);
 /* Send: the computer's own Share (Outlook, Teams, mail) with the workbook attached where the browser allows it,
    otherwise an email to the addresses on Data Entry with the subject the sheet uses – attach the saved file. */
-$('sendBtn').onclick=async()=>{
-  const subj=[txt(val(cur,'Data Entry','E1')),cur.well,'Stage '+stage].filter(Boolean).join(', ');
-  if(lastOut&&navigator.canShare&&navigator.canShare({files:[lastOut]})){try{await navigator.share({files:[lastOut],title:subj});return}catch(e){if(e.name==='AbortError')return}}
-  const to=[30,31,32,33].map(r=>txt(val(cur,'Data Entry','L'+r))).filter(s=>/@/.test(s)).join(';');
-  location.href='mailto:'+to+'?subject='+encodeURIComponent(subj)+'&body='+encodeURIComponent('Notes for '+subj+' attached.');
-  $('dockMsg').innerHTML+=' <b>Attach '+esc(cur.name)+' to the email.</b>';
+const sendTo=()=>[30,31,32,33].map(r=>txt(val(cur,'Data Entry','L'+r))).filter(s=>/@/.test(s));
+const sendSubj=()=>[txt(val(cur,'Data Entry','E1')),cur.well,'Stage '+stage].filter(Boolean).join(', ');
+/* Send: an email to every address on Data Entry (PD Reports + the extra ones under it), subject as the sheet uses.
+   Browsers can't attach a file to an email link, so attach the saved workbook. */
+$('sendBtn').onclick=()=>{
+  const to=sendTo();
+  location.href='mailto:'+to.join(';')+'?subject='+encodeURIComponent(sendSubj())+'&body='+encodeURIComponent('Notes for '+sendSubj()+' attached.');
+  $('dockMsg').innerHTML='Email opened to '+(to.length?esc(to.join(', ')):'<span class="warn">nobody (no addresses on Data Entry L30:L33)</span>')+'. <b>Attach '+esc(cur.name)+'.</b>';
+};
+/* Share: Windows' own Share panel with the workbook already attached (no addresses filled in). */
+$('shareBtn').onclick=async()=>{
+  if(!(lastOut&&navigator.canShare&&navigator.canShare({files:[lastOut]}))){$('dockMsg').textContent='This browser can\'t share files – use Send email instead.';return}
+  try{await navigator.clipboard.writeText(sendTo().join('; '))}catch(e){}
+  try{await navigator.share({files:[lastOut],title:sendSubj()});}catch(e){}
+  $('dockMsg').innerHTML='Addresses copied – paste them into the To box.';
 };
 
 /* ---------- drawers ---------- */
