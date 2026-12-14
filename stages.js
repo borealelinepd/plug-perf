@@ -27,7 +27,7 @@ async function loadBook(bytes,name,handle,lastMod){
   if(sf){const d=parseX(await sf.async('string'));for(const si of d.getElementsByTagNameNS(NS,'si')){let t='';for(const x of si.getElementsByTagNameNS(NS,'t'))t+=x.textContent;sst.push(t)}}
   const book={name,handle,lastMod,bytes,zip,paths,sst,docs:{},cells:{}};
   if(!paths['Data Entry']||!paths['Stage 1'])throw new Error(name+' does not look like a Boreal Notes workbook (no Data Entry / Stage 1 sheet)');
-  await sheet(book,'Data Entry');await sheet(book,'Stage 1');await sheet(book,'Blaster');
+  await sheet(book,'Data Entry');await sheet(book,'Stage 1');await sheet(book,'Blaster');await sheet(book,'Collars');
   book.L=layout(book);
   book.nStages=Object.keys(paths).filter(n=>/^Stage \d+$/.test(n)).length;
   book.well=txt(val(book,'Data Entry','E2'))||name.replace(/\.xlsx$/i,'');
@@ -297,19 +297,31 @@ function now(sh,ref){
 
 /* ---------- acid calculator: the stage sheet's own formulas ---------- */
 const ACID_DE=[[5,'Acid volume'],[6,'Acid overdisplace volume (hole volume +)'],[7,'Surface iron volume'],[8,'Buffer before acid hits perfs'],
-  [9,'Capacity 5.5" (2 sizes of casing only – vertical)'],[10,'Capacity 4.5"/5.5" (single size, or the Hz casing)'],[11,'Depth of crossover'],
+  [9,'Capacity above the crossover (usually 5.5")'],[10,'Capacity below the crossover (or the only casing)'],[11,'Depth of crossover'],
   [12,'Depth when at max rate'],[13,'Depth when at Hz speed'],[14,'Vertical pump rate'],[15,'Vertical line speed'],[16,'Horizontal line speed'],[17,'Horizontal max pump rate']];
+const ACID_ONCE=[7,9,10,11];   /* set once per well: tucked away under "Casing & crossover" */
 function renderAcid(){
   if(!cur||!stage){$('acidBody').innerHTML='';return}
   const S='Stage '+stage,a=cur.L.ash,choice=txt(val(cur,'Data Entry','K19'))||'Plug Depth';
+  const row=([r,l])=>`<tr><td>${esc(l)}</td><td>${inp('Data Entry','K'+r,'num')}</td></tr>`;
+  const once=localStorage.getItem('sn:acidOnceOpen')==='1';
   $('acidBody').innerHTML=`
   <p class="mut" style="margin-top:0">Same sums as the Acid Calculator on the stage sheet. The well's numbers live on Data Entry (column K), so a change here goes to every stage when you save.</p>
   <table class="calc"><tbody>
   <tr><td>Depth to use</td><td><select class="e" data-c="Data Entry!K19" data-k="text" data-o="${esc(choice)}">${['Plug Depth','Bottom Perf Depth','Top Perf Depth'].map(o=>`<option${o===choice?' selected':''}>${o}</option>`).join('')}</select></td></tr>
   <tr><td>Depth (mKB)</td><td class="out" id="aDepth"></td></tr>
-  ${ACID_DE.map(([r,l])=>`<tr><td>${esc(l)}</td><td>${inp('Data Entry','K'+r,'num')}</td></tr>`).join('')}
-  <tr><td colspan="2"><h3>Results</h3></td></tr>
   <tr><td><b>Start acid at wireline depth</b></td><td class="out big" id="aStart"></td></tr>
+  </tbody></table>
+  <div id="wellPic" style="margin:8px 0 2px"></div>
+  <p id="wellSay" style="margin:0 0 8px;font-size:14px"></p>
+  <table class="calc"><tbody>
+  <tr><td colspan="2"><h3 style="margin-top:4px">Speed calculator <span class="mut" style="text-transform:none">(in Hz once at max rate)</span></h3></td></tr>
+  <tr><td>Current depth</td><td>${inp(S,'K'+(48+a),'num')}</td></tr>
+  <tr><td>Current volume behind acid</td><td>${inp(S,'K'+(49+a),'num')}</td></tr>
+  <tr><td>Volume from now to bottom</td><td class="out" id="aF56"></td></tr>
+  <tr><td>Minutes left of pumping</td><td class="out" id="aF57"></td></tr>
+  <tr><td><b>Suggested speed</b></td><td class="out big" id="aK51"></td></tr>
+  <tr><td colspan="2"><h3>Results</h3></td></tr>
   <tr><td>Total vol to plug, with surface iron</td><td class="out" id="aD60"></td></tr>
   <tr><td>Total volume behind acid, with buffer</td><td class="out" id="aD61"></td></tr>
   <tr><td>Total behind till acid hits perfs</td><td class="out" id="aD62"></td></tr>
@@ -317,12 +329,12 @@ function renderAcid(){
   <tr><td>Start depth at Hz rates and speed</td><td class="out" id="aE46"></td></tr>
   <tr><td>Acid start depth in vertical</td><td class="out" id="aE54"></td></tr>
   <tr><td>Acid spacer to plug when set (m³)</td><td class="out" id="aH16"></td></tr>
-  <tr><td colspan="2"><h3>Speed calculator <span class="mut" style="text-transform:none">(in Hz once at max rate)</span></h3></td></tr>
-  <tr><td>Current depth</td><td>${inp(S,'K'+(48+a),'num')}</td></tr>
-  <tr><td>Current volume behind acid</td><td>${inp(S,'K'+(49+a),'num')}</td></tr>
-  <tr><td>Volume from now to bottom</td><td class="out" id="aF56"></td></tr>
-  <tr><td>Minutes left of pumping</td><td class="out" id="aF57"></td></tr>
-  <tr><td><b>Suggested speed</b></td><td class="out big" id="aK51"></td></tr>
+  <tr><td colspan="2"><h3>Acid &amp; pumping</h3></td></tr>
+  ${ACID_DE.filter(([r])=>!ACID_ONCE.includes(r)).map(row).join('')}
+  </tbody></table>
+  <details id="acidOnce"${once?' open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;min-height:36px;padding-top:6px">Casing &amp; crossover <span class="mut" style="font-weight:400" id="onceSum"></span></summary>
+  <table class="calc"><tbody>${ACID_DE.filter(([r])=>ACID_ONCE.includes(r)).map(row).join('')}</tbody></table></details>
+  <table class="calc"><tbody>
   <tr><td colspan="2"><h3>If starting acid at surface</h3></td></tr>
   <tr><td>Depth once off acid</td><td>${inp(S,'K'+(56+a),'num')}</td></tr>
   <tr><td>Acid rate less than</td><td class="out" id="aK53"></td></tr>
@@ -330,7 +342,54 @@ function renderAcid(){
   </tbody></table>`;
   for(const el of $('acidBody').querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of $('acidBody').querySelectorAll('[data-now]'))el.remove();
+  $('acidOnce').addEventListener('toggle',e=>localStorage.setItem('sn:acidOnceOpen',e.target.open?'1':'0'));
   calcAcid();
+}
+
+/* ---------- the well picture in the acid calculator ----------
+   Not to scale: vertical to the 30° depth, a bend to the 90° depth, then the lateral (Collars O5 and O9).
+   Acid position: the wellbore volume from surface (surface iron + capacity × depth, the same sums as the
+   sheet) equals the volume pumped behind the acid at the acid's tail, and that plus the acid volume at its head. */
+function wellGeom(b){
+  const col=b.cells['Collars']||{};let td=0;
+  for(const [ref,c] of Object.entries(col))if(/^B\d+$/.test(ref)&&typeof c.v==='number'&&c.v>td)td=c.v;
+  for(let n=1;n<=b.nStages;n++){const s=stageInfo(b,n);for(const d of [s.plug,...s.perfs])if(d&&d>td)td=d}
+  const markers=[];for(let r=4;r<=33;r+=2){const t=num(val(b,'Collars','M'+r));if(t)markers.push(t)}
+  let kop=num(val(b,'Collars','O5')),land=num(val(b,'Collars','O9'));
+  if(!(kop>0&&land>kop&&land<td)){kop=td*0.35;land=td*0.45}
+  return {td:td*1.01,kop,land,markers};
+}
+function drawWell(o){
+  const b=cur,g=b._geom||(b._geom=wellGeom(b));
+  const W=520,H=270,x0=34,y0=18,Lv=120,R=72,xl0=x0+R,yl=y0+Lv+R,xEnd=W-16;
+  const pos=md=>{md=Math.max(0,Math.min(g.td,md));
+    if(md<=g.kop)return [x0,y0+Lv*md/g.kop,'v'];
+    if(md<=g.land){const t=(md-g.kop)/(g.land-g.kop)*Math.PI/2;return [x0+R-R*Math.cos(t),y0+Lv+R*Math.sin(t),'c']}
+    return [xl0+(xEnd-xl0)*(md-g.land)/(g.td-g.land),yl,'l']};
+  const seg=(a,z)=>{const n=Math.max(2,Math.ceil(Math.abs(z-a)/(g.td/200)));let p='';for(let i=0;i<=n;i++){const q=pos(a+(z-a)*i/n);p+=(i?'L':'M')+q[0].toFixed(1)+' '+q[1].toFixed(1)}return p};
+  const tick=(md,c,w=1.5,len=7)=>{const [x,y,k]=pos(md);return k==='l'?`<line x1="${x}" y1="${y-len}" x2="${x}" y2="${y+len}" stroke="${c}" stroke-width="${w}"/>`:`<line x1="${x-len}" y1="${y}" x2="${x+len}" y2="${y}" stroke="${c}" stroke-width="${w}"/>`};
+  let s=`<path d="${seg(0,g.td)}" fill="none" stroke="var(--line)" stroke-width="12" stroke-linecap="round"/>`;
+  s+=`<path d="${seg(0,g.td)}" fill="none" stroke="var(--mut)" stroke-width="1"/>`;
+  const labels=[];const lab=(md,t,c,bold)=>labels.push({md,t,c,bold});
+  /* plugs already set below this stage (the earlier stages) */
+  for(let n=1;n<stage;n++){const p=stageInfo(b,n).plug;if(p)s+=tick(p,'var(--mut)',2,5)}
+  for(const m of g.markers)s+=tick(m,'#2a6fdb',1.5,5);
+  if(o.xo)lab(o.xo,'X/O '+fx1(o.xo),'#2a6fdb');
+  lab(g.kop,'30° '+Math.round(g.kop),'var(--mut)');lab(g.land,'90° '+Math.round(g.land),'var(--mut)');
+  const info=stageInfo(b,stage);for(const p of info.perfs)s+=tick(p,'var(--red)',1.5,5);
+  if(o.plug){s+=tick(o.plug,'var(--red)',4,9);lab(o.plug,'Plug '+fx1(o.plug),'var(--red)',1)}
+  if(o.start!=null&&isFinite(o.start)&&o.start>0){const [x,y,k]=pos(o.start);s+=k==='l'?`<line x1="${x}" y1="${y-14}" x2="${x}" y2="${y+14}" stroke="#b000b0" stroke-dasharray="3 2" stroke-width="1.5"/>`:`<line x1="${x-14}" y1="${y}" x2="${x+14}" y2="${y}" stroke="#b000b0" stroke-dasharray="3 2" stroke-width="1.5"/>`;lab(o.start,'start acid '+Math.round(o.start),'#b000b0')}
+  if(o.acidTop!=null){s+=`<path d="${seg(o.acidTop,o.acidBot)}" fill="none" stroke="#b000b0" stroke-width="10" stroke-linecap="butt" opacity=".85"/>`;lab((o.acidTop+o.acidBot)/2,'Acid','#b000b0',1)}
+  if(o.tool!=null){const [x,y]=pos(o.tool);s+=`<circle cx="${x}" cy="${y}" r="6" fill="var(--ink)"/>`;lab(o.tool,'Tool '+Math.round(o.tool),'var(--ink)',1)}
+  /* labels: beside the vertical, above the lateral in rows so they don't sit on each other */
+  const rows=[[],[],[]],side=[];let out='';
+  for(const L of labels.sort((p,q)=>p.md-q.md)){const [x,y,k]=pos(L.md),w=L.t.length*6.4+4;
+    if(k==='l'){let r=0;while(r<2&&rows[r].some(([a,z])=>x-w/2<z&&x+w/2>a))r++;rows[r].push([x-w/2,x+w/2]);const ly=y-14-r*14;
+      out+=`<line x1="${x}" y1="${y-6}" x2="${x}" y2="${ly+2}" stroke="${L.c}" stroke-width=".7"/><text x="${Math.min(W-w/2,Math.max(w/2,x))}" y="${ly}" text-anchor="middle" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}
+    else{let ly=y+4;while(side.some(v=>Math.abs(v-ly)<13))ly+=13;side.push(ly);const lx=(k==='v'?x:x)+12;
+      out+=`<text x="${lx}" y="${ly}" fill="${L.c}" font-size="11" font-weight="${L.bold?700:400}">${esc(L.t)}</text>`}}
+  s+=out+`<text x="${x0-6}" y="${y0-6}" font-size="10" fill="var(--mut)">0</text><text x="${xEnd}" y="${yl+22}" text-anchor="end" font-size="10" fill="var(--mut)">${Math.round(g.td)} m · not to scale</text>`;
+  $('wellPic').innerHTML=`<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;font-family:system-ui">${s}</svg>`;
 }
 function calcAcid(){
   if(!cur||!stage||!$('aDepth'))return;
@@ -354,6 +413,22 @@ function calcAcid(){
   $('aStart').textContent=f(D68,0);$('aD60').textContent=f(D60,2);$('aD61').textContent=f(D61,2);$('aD62').textContent=f(D62,2);$('aD63').textContent=f(D63,2);
   $('aE46').textContent=f(E46);$('aE54').textContent=f(E54);$('aH16').textContent=f(D60-(D52+(num(now(S,'H14'))||0)),1); /* sheet H16: D60-(H13+H14), H13 = acid volume */
   $('aF56').textContent=f(F56,2);$('aF57').textContent=f(F57,1);$('aK51').textContent=f(K51,1);$('aK53').textContent=f(K53,2);$('aK57').textContent=f(K57,2);
+  /* where the acid is: wellbore volume from surface, same pieces as the sheet's D60 */
+  const volAt=x=>D51+(D56>0?D54*Math.min(x,D56)+D55*Math.max(0,x-D56):D55*x);
+  const depthAt=v=>{v-=D51;if(v<0)return 0;const top=D56>0?D54*D56:0;
+    if(D56>0&&D54>0&&v<=top)return v/D54;if(!(D55>0))return null;return (D56>0?D56:0)+(v-top)/D55};
+  let acidTop=null,acidBot=null,say='';
+  if(K49!=null&&D52>0&&D55>0){acidTop=depthAt(K49);acidBot=depthAt(K49+D52);
+    if(acidTop!=null&&acidBot!=null){
+      if(D49!=null){if(acidBot>D49)acidBot=D49;if(acidTop>D49)acidTop=D49}
+      const gap=K48!=null?K48-acidBot:null;
+      say=`Acid is about <b>${Math.round(acidTop)}–${Math.round(acidBot)} m</b>`+(gap==null?'':gap>=0?`, <b>${Math.round(gap)} m</b> behind the tool (${(volAt(K48)-volAt(acidBot)).toFixed(2)} m³)`:`, <span class="warn">${Math.round(-gap)} m ahead of the tool</span>`)+
+        (D49!=null?`; ${(volAt(D49)-volAt(acidBot)).toFixed(2)} m³ to the ${choice==='Plug Depth'?'plug':'perfs'}.`:'.')}}
+  else say='<span class="mut">Type the current depth and volume behind acid below to see where the tool and acid are.</span>';
+  if(D56>0&&!(D54>0))say+=' <span class="warn">Capacity above the crossover (K9) is blank, so nothing above '+fx1(D56)+' m is counted.</span>';
+  $('wellSay').innerHTML=say;
+  $('onceSum').textContent=[D51?'iron '+D51:'',D54?'above '+D54:'',D55?'below '+D55:'',D56?'X/O '+fx1(D56):''].filter(Boolean).join(' · ');
+  try{drawWell({plug:D18,xo:D56>0?D56:null,start:isFinite(D68)?D68:null,tool:K48,acidTop,acidBot})}catch(e){$('wellPic').textContent='Well picture: '+e.message}
 }
 
 /* ---------- blaster info: the stage sheet's blaster-log block, ready to paste ---------- */
