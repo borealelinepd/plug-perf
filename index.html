@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 29.1 · 9 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 30 · 14 Dec 2026</p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
 <div class="row" style="margin:4px 0;align-items:flex-end"><label class="f" style="flex:1 1 260px">Job name<input id="jobName" autocomplete="off" placeholder="Named after the wells"></label>
@@ -116,7 +116,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <label class="f">UWI / location<input id="wUwi" autocomplete="off"></label>
 <label class="f">Well name<input id="wName" autocomplete="off" placeholder="e.g. 103/04-12"></label>
 <label class="f">Company<input id="wCo" autocomplete="off"></label>
-<label class="f">Notes version<select id="wVer"><option value="12">7.9.4 — 12 guns, 120 stages</option><option value="20">7.8.1 — 20 guns, 50 stages</option></select></label>
+<label class="f">Notes version<select id="wVer"><option value="12">7.9.6 — 12 guns, 120 stages</option><option value="20">7.8.2 — 20 guns, 50 stages</option></select></label>
 <label class="f">Well colour<span style="display:flex;gap:8px;align-items:center"><select id="wCol"><option>Red</option><option>Green</option><option>Blue</option><option>Yellow</option><option>Cyan</option><option>Magenta</option><option>Orange</option><option>Purple</option><option>Lime</option><option>Pink</option><option>Brown</option><option>Gray</option><option>Gold</option><option>Teal</option><option>Navy</option></select><span id="wColSw" class="sw"></span></span></label>
 <label class="f">Province<select id="wProv"><option>Alberta</option><option>British Columbia</option><option>Saskatchewan</option><option>Manitoba</option></select></label>
 </div>
@@ -567,7 +567,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='29.1';
+const PAGE_VER='30';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -579,9 +579,9 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 </script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=29.1"></script>
-<script src="geometry.js?v=29.1"></script>
-<script src="refsheet.js?v=29.1"></script>
-<script src="view3d.js?v=29.1"></script>
-<script src="notes.js?v=29.1"></script>
+<script src="prologue-export.js?v=30"></script>
+<script src="geometry.js?v=30"></script>
+<script src="refsheet.js?v=30"></script>
+<script src="view3d.js?v=30"></script>
+<script src="notes.js?v=30"></script>
 </body></html>

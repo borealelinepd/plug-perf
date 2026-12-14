@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='29.1';
+window.NOTES_VER='30';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -14,7 +14,7 @@ const colourOf=n=>{const c=COLOURS.find(x=>x[0]===n)||COLOURS[6];return {name:c[
 let parts=[],wells=[],act=-1,pid=0,tally=null,survey=null,dirty={};
 const cur=()=>wells[act]||null;
 const FIELDS=['wUwi','wName','wCo','wProv','wVer','wCol','fname','pname','cname','rxname','rcname'];
-const LAY={'12':{per:12,nst:120,file:'notes-7.9.4.xlsx',label:'7.9.4 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.1-20-guns.xlsx',label:'7.8.1 (20 guns)',cons:true,coll:796,mk:9}};
+const LAY={'12':{per:12,nst:120,file:'notes-7.9.6.xlsx',label:'7.9.6 (12 guns, 120 stages)',cons:true,coll:1000,mk:15},'20':{per:20,nst:50,file:'notes-7.8.2-20-guns.xlsx',label:'7.8.2 (20 guns)',cons:false,coll:796,mk:9}};
 const lay=()=>LAY[$('wVer').value]||LAY['12'];
 const CL=()=>lay().coll,MK=()=>lay().mk;   // collars / markers the notes version holds
 const useLay=(v,render)=>{const L=LAY[v]||LAY['12'];PP.setLayout(L.per,L.nst,render)};
