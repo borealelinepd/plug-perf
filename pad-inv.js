@@ -146,8 +146,8 @@ function renderInv(){
   for(const el of $('invArea').querySelectorAll('tr[data-ix] [data-f=name]'))el.addEventListener('input',()=>{const c=catalog(el.value);if(!c)return;const row=el.closest('tr');
     const k=row.querySelector('[data-f=neq]');if(k&&c[2]!=null)k.value=c[2];const cs=row.querySelector('[data-f=cat]');if(cs){cs.value=c[1];row.querySelector('[data-f=per]').value=(CATS.find(x=>x[0]===c[1])||[])[2]||'none'}});
   $('newName').addEventListener('input',()=>{const c=catalog($('newName').value);if(c)$('newCat').value=c[1]});
-  for(const b of $('invArea').querySelectorAll('[data-del]'))b.onclick=()=>{const it=items[+b.dataset.del];
-    if(rx.some(r=>r.item===it.id)&&!confirm(it.name+' has deliveries. Remove it anyway? (Its deliveries stay in the list.)'))return;
+  for(const b of $('invArea').querySelectorAll('[data-del]'))b.onclick=async()=>{const it=items[+b.dataset.del];
+    if(rx.some(r=>r.item===it.id)&&!await uiAsk(it.name+' has deliveries. Remove it anyway? (Its deliveries stay in the list.)'))return;
     saveItems(items.filter((_,i)=>i!==+b.dataset.del))};
   $('addItem').onclick=()=>{const name=$('newName').value.trim();if(!name){$('newName').focus();return}const cat=$('newCat').value;
     const c=catalog(name);saveItems([...readItems(items),{id:'i'+Date.now().toString(36),cat,name,per:(CATS.find(x=>x[0]===cat)||[])[2]||'none',qty:1,neq:c&&c[2]!=null?c[2]:null}])};
@@ -162,7 +162,7 @@ function readItems(items){
     const neq=g('neq'),qty=+g('qty');return {...it,name:g('name')||it.name,cat:g('cat'),per:g('per'),qty:isFinite(qty)&&qty>0?qty:1,match:g('match')??it.match??'',neq:neq===''?null:+neq}});
 }
 async function saveItems(list){
-  try{await S.tx(A.padId,()=>({'inv.items':list}));}catch(e){alert(e.message);return}
+  try{await S.tx(A.padId,()=>({'inv.items':list}));}catch(e){uiAlert(e.message);return}
   renderInv();
 }
 async function addDelivery(){
@@ -170,7 +170,7 @@ async function addDelivery(){
   if(!qty){$('rxQty').focus();return}
   if(neqS!==''&&!isFinite(neq)){$('rxNeq').focus();return}
   const r={at:Date.now(),item,qty,neq,tdg,unit:A.unit||'',by:A.user.email};
-  try{await S.tx(A.padId,p=>{const v=p.inv||{};const items=(v.items||[]).map(i=>i.id===item&&neq!=null?{...i,neq}:i);return {'inv.rx':[...(v.rx||[]),r],'inv.items':items}})}catch(e){alert(e.message);return}
+  try{await S.tx(A.padId,p=>{const v=p.inv||{};const items=(v.items||[]).map(i=>i.id===item&&neq!=null?{...i,neq}:i);return {'inv.rx':[...(v.rx||[]),r],'inv.items':items}})}catch(e){uiAlert(e.message);return}
   renderInv();
 }
 
@@ -187,6 +187,7 @@ async function exportXlsx(){
     ['Used',[['Date','Well','Stage','Unit',...items.map(i=>i.name)],...s.wells.flatMap(w=>w.usedBy).sort((a,b)=>(a.at||0)-(b.at||0)).map(u=>[u.at?new Date(u.at).toLocaleString():'',u.well,u.n,u.unit,...items.map(i=>u.use[i.id]||0)])]],
   ];
   const bytes=await xlsx(sheets);
+  if(window.padDownload)return window.padDownload(bytes,(p.name+' explosives.xlsx').replace(/[\\/:*?"<>|]/g,'-'));
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
   a.download=(p.name+' explosives.xlsx').replace(/[\\/:*?"<>|]/g,'-');document.body.appendChild(a);a.click();a.remove();
 }

@@ -111,7 +111,7 @@ function renderWells(){
 $('openBtn').onclick=async()=>{
   if(canHandle){
     try{const hs=await showOpenFilePicker({multiple:true,types:[{description:'Notes workbook',accept:{'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':['.xlsx']}}]});
-      await addFiles(hs.map(h=>({handle:h})))}catch(e){if(e.name!=='AbortError')$('openMsg').textContent=e.message}
+      await addFiles(hs.map(h=>({handle:h})))}catch(e){if(e.name!=='AbortError')$('openFile').click()}
   }else $('openFile').click();
 };
 $('openFile').onchange=e=>addFiles([...e.target.files].map(f=>({file:f})));
@@ -705,7 +705,7 @@ addEventListener('keydown',e=>{
 });
 /* Ctrl+S saves now, like Excel */
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();if(cur&&stage)save(!!cur.handle)}});
-function download(bytes,name){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)}
+function download(bytes,name){if(window.padDownload)return window.padDownload(bytes,name);const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)}
 $('saveFileBtn').onclick=()=>save(true);
 $('saveDlBtn').onclick=()=>save(false);
 /* Send: the computer's own Share (Outlook, Teams, mail) with the workbook attached where the browser allows it,

@@ -51,12 +51,6 @@ async function doSign(create){
 $('signBtn').onclick=()=>doSign(false);$('makeBtn').onclick=()=>doSign(true);
 $('pw').onkeydown=e=>{if(e.key==='Enter')doSign(false)};
 $('forgotBtn').onclick=async()=>{try{await S.resetPw($('email').value);$('signMsg').textContent='Password reset email sent.'}catch(e){$('signMsg').innerHTML='<span class="warn">'+esc(e.message)+'</span>'}};
-if(S.mode==='local'){
-  $('localBox').hidden=false;
-  const show=()=>{$('allowedTxt').value=Object.entries(S.allowed()).map(([e,r])=>e+', '+r).join('\n')};show();
-  $('allowedSave').onclick=()=>{const m={};for(const l of $('allowedTxt').value.split('\n')){const [e,r]=l.split(',').map(s=>s&&s.trim());if(e)m[e.toLowerCase()]=r||'Operator'}S.setAllowed(m);$('signMsg').textContent='Allowed list saved (this browser only).'};
-  $('clearAll').onclick=()=>{if(confirm('Delete every test pad, account and time in this browser?')){S.clearAll();location.reload()}};
-}
 
 /* ---------- pad list ---------- */
 async function showPads(){
@@ -66,6 +60,12 @@ async function showPads(){
   try{const ps=await S.listPads();
     $('padList').innerHTML=ps.length?ps.map(p=>`<button class="padbtn" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${p.createdAt?new Date(p.createdAt).toLocaleDateString():''}</small></button>`).join(''):'<span class="mut">No pads yet.'+(viewOnly()?'':' Make one below.')+'</span>';
     for(const b of $('padList').querySelectorAll('[data-id]'))b.onclick=()=>openPad(b.dataset.id);
+    /* live test only: add the example pads (two regression-corpus clients, with their notes workbooks) */
+    if(S.mode==='artifact'&&!viewOnly()&&!ps.some(p=>/\(example\)$/.test(p.name))){
+      $('padList').insertAdjacentHTML('beforeend','<p><button class="pri" id="exBtn">Add the two example pads (KELT, Cygnet)</button></p>');
+      $('exBtn').onclick=async()=>{const b=$('exBtn');b.disabled=true;b.textContent='Adding…';
+        try{const ex=await (await fetch('example-pads.json')).json();for(const p of ex){p.createdAt=Date.now();p.createdBy=user.email;await S.createPad(p)}showPads()}
+        catch(e){b.disabled=false;b.textContent='Could not add them ('+e.message+') – try again'}}}
   }catch(e){$('padList').innerHTML='<span class="warn">'+esc(e.message)+'</span>'}
 }
 $('unit').oninput=()=>{unit=$('unit').value.trim();localStorage.setItem('padtest.unit',unit)};
@@ -78,7 +78,7 @@ $('wbFile').onchange=async e=>{
   $('newMsg').textContent='Reading…';const wells=[];let loc='';
   for(const f of e.target.files){try{const w=await readWell(f);wells.push(w);loc=loc||w.loc}catch(x){$('newMsg').innerHTML='<span class="warn">'+esc(f.name+': '+x.message)+'</span>';return}}
   e.target.value='';if(!wells.length)return;
-  const name=prompt('Pad name',loc||wells.map(w=>w.name).join(' / '));if(!name)return;
+  const name=await uiAsk('Pad name',true,loc||wells.map(w=>w.name).join(' / '));if(!name)return;
   await newPad(name,wells);
 };
 async function newPad(name,wells){
@@ -129,7 +129,7 @@ function stageState(w,n){const rs=runsOf(w,n);if(!rs.length)return {cls:'free',t
 
 function render(){
   $('padName').textContent=pad.name;
-  $('padSub').innerHTML=viewOnly()?'View only'+(S.mode==='local'?' · refreshes every 10 s':' · refreshes every 2 min')+' · <button class="small" id="refBtn">Refresh now</button>':'You are <b>'+esc(unit||'(no unit set)')+'</b>';
+  $('padSub').innerHTML=viewOnly()?'View only'+' · refreshes every '+Math.round(S.MANAGER_POLL_MS/1000)+' s'+' · <button class="small" id="refBtn">Refresh now</button>':'You are <b>'+esc(unit||'(no unit set)')+'</b>';
   if($('refBtn'))$('refBtn').onclick=()=>pollTick&&pollTick();
   $('wellsBox').innerHTML=pad.wells.map((wl,w)=>{
     const done=wl.stages.filter(s=>stageState(w,s.n).cls==='done').length;
@@ -183,7 +183,11 @@ function renderStage(){
   }else{
     if(SN&&SN.cur)SN.selectBook(null);
     $('bookBar').hidden=viewOnly();
-    $('bookMsg').innerHTML='Open <b>'+esc(wl.file||wl.name)+'</b> (this unit\'s own copy) for the full stage sheet, the <b>acid calculator</b> and the <b>blasters log</b>, saved into your workbook as you go.';
+    $('bookMsg').innerHTML='Open <b>'+esc(wl.file||wl.name)+'</b> (this unit\'s own copy) for the full stage sheet, the <b>acid calculator</b> and the <b>blasters log</b>, saved into your workbook as you go.'+
+      (wl.demo?' <button class="pri" id="demoWb">Open the example workbook for '+esc(wl.name)+'</button>':'');
+    if(wl.demo)$('demoWb').onclick=async()=>{const b=$('demoWb');b.disabled=true;b.textContent='Loading…';
+      try{const r=await fetch(wl.demo);if(!r.ok)throw new Error('HTTP '+r.status);const buf=await r.arrayBuffer();await SN.addFiles([{file:new File([buf],wl.file)}])}
+      catch(e){b.disabled=false;b.textContent='Could not load it ('+e.message+') – try again'}};
     if(mine&&same)return;
     const focus=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.t;
     const rows=timeRows(st,wl.nPerf).map(([ref,lab,depth])=>{
@@ -197,9 +201,9 @@ function renderStage(){
     if(focus){const i=box.querySelector(`input[data-t="${focus}"]`);if(i)i.focus()}
   }
   const on=(id,f)=>{if($(id))$(id).onclick=f};
-  on('takeBtn',()=>claim(null));on('overBtn',()=>claim('take'));on('forceBtn',()=>{const why=prompt('Why are you taking over from '+r.unit+'?');if(why)claim('force',why)});
-  on('handBtn',()=>{const why=prompt('Reason for handing off (the other unit sees this):');if(why)setStatus('handoff',why)});
-  on('doneBtn',()=>{if(confirm('Mark Stage '+sel.n+' done? It becomes read-only for everyone.'))setStatus('done')});
+  on('takeBtn',()=>claim(null));on('overBtn',()=>claim('take'));on('forceBtn',async()=>{const why=await uiAsk('Why are you taking over from '+r.unit+'?',true);if(why)claim('force',why)});
+  on('handBtn',async()=>{const why=await uiAsk('Reason for handing off (the other unit sees this):',true);if(why)setStatus('handoff',why)});
+  on('doneBtn',async()=>{if(await uiAsk('Mark Stage '+sel.n+' done? It becomes read-only for everyone.'))setStatus('done')});
   saveMsg();
 }
 /* typing in the full stage form: share this stage's cells (not Data Entry: acid inputs stay in each unit's workbook) */
@@ -213,7 +217,7 @@ if(SN)SN.onEdit=el=>{
 
 /* ---------- lock: take, hand off, take over, done ---------- */
 async function claim(how,why){
-  if(!unit){alert('Set your unit first (on the pad list screen).');return}
+  if(!unit){uiAlert('Set your unit first (on the pad list screen).');return}
   const {w,n}=sel;
   try{await S.tx(padId,p=>{
     const rs=Object.entries(p.runs||{}).filter(([k,r])=>r.w===w&&r.n===n).sort((a,b)=>a[1].r-b[1].r),cur=rs[rs.length-1];
@@ -225,7 +229,7 @@ async function claim(how,why){
     if(r.status==='handoff'&&!how)throw new Error('Handed off – use Take over.');
     return {['runs.'+k+'.unit']:unit,['runs.'+k+'.by']:user.email,['runs.'+k+'.at']:now,['runs.'+k+'.status']:'working',['runs.'+k+'.reason']:why||'',
       ['runs.'+k+'.log']:[...(r.log||[]),{at:now,unit,what:how==='force'?'took over from '+r.unit:'took over',reason:why||''}]};
-  })}catch(e){alert(e.message)}
+  })}catch(e){uiAlert(e.message)}
 }
 async function setStatus(status,why){
   const rs=runsOf(sel.w,sel.n),[k,r]=rs[rs.length-1];
@@ -234,7 +238,7 @@ async function setStatus(status,why){
   if(status==='done'&&SN&&SN.cur&&SN.stage===sel.n)try{await SN.save(!!SN.cur.handle)}catch(e){}
   try{await S.tx(padId,p=>{const x=p.runs[k];if(x.status!=='working'||x.unit!==unit)throw new Error('You no longer hold this stage ('+x.unit+' '+x.status+').');
     const now=Date.now(),u={['runs.'+k+'.status']:status,['runs.'+k+'.at']:now,['runs.'+k+'.reason']:why||'',['runs.'+k+'.log']:[...(x.log||[]),{at:now,unit,what:status==='done'?'done':'handed off',reason:why||''}]};
-    if(status==='done')u['runs.'+k+'.doneAt']=now;return u})}catch(e){alert(e.message)}
+    if(status==='done')u['runs.'+k+'.doneAt']=now;return u})}catch(e){uiAlert(e.message)}
 }
 
 /* ---------- times: saved as typed, written in batches ---------- */
@@ -265,6 +269,15 @@ addEventListener('keydown',e=>{const el=document.activeElement;if(!e.ctrlKey||!e
   if(e.key===':'||(e.key===';'&&e.shiftKey)){if(el.type==='time'||el.classList.contains('t24')){el.value=hm(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}}
   else if(e.key===';'&&el.type==='date'){el.value=ymd(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}});
 
-$('modeTag').textContent=S.mode==='local'?'Local stand-in: kept in this browser only. Open a second tab or window and sign in as the other unit to try two units.':'Firebase';
-S.init().then(()=>S.onAuth(authChange)).catch(e=>{$('signMsg').innerHTML='<span class="warn">'+esc(e.message)+'</span>'});
+function testBox(){if(S.mode!=='local'&&S.mode!=='artifact')return;
+  $('localBox').hidden=false;
+  const show=()=>{$('allowedTxt').value=Object.entries(S.allowed()).map(([e,r])=>e+', '+r).join('\n')};show();
+  $('allowedSave').onclick=()=>{const m={};for(const l of $('allowedTxt').value.split('\n')){const [e,r]=l.split(',').map(s=>s&&s.trim());if(e)m[e.toLowerCase()]=r||'Operator'}Promise.resolve(S.setAllowed(m)).then(show);$('signMsg').textContent='Allowed list saved.'};
+  $('clearAll').hidden=S.mode!=='local';$('clearAll').onclick=async()=>{if(await uiAsk('Delete every test pad, account and time in this browser?')){S.clearAll();location.reload()}};
+}
+
+const MODES={local:'Local stand-in: kept in this browser only. Open a second tab or window and sign in as the other unit to try two units.',
+  artifact:'LIVE TEST: every computer that opens this link shares the same pads. Test data only – not the live app.',firebase:'Firebase'};
+$('modeTag').textContent='Connecting…';
+S.init().then(()=>{$('modeTag').textContent=MODES[S.mode]||S.mode;testBox();S.onAuth(authChange)}).catch(e=>{$('signMsg').innerHTML='<span class="warn">'+esc(e.message)+'</span>'});
 })();

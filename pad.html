@@ -98,6 +98,7 @@ input[data-k=time],input.t24{width:76px;font-variant-numeric:tabular-nums}
 details.fold>summary{cursor:pointer;margin:16px 0 6px;list-style-position:outside}details.fold>summary h3{margin:0}
 tr.tot td{border-top:2px solid var(--ink)}
 input.carried::placeholder{color:var(--ink);opacity:.85;font-style:italic}
+.ask{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50}.askbox{background:var(--bg);border:3px solid var(--ink);padding:16px;width:min(460px,92vw)}.askbox p{margin:0 0 10px;font-weight:600}
 </style>
 </head><body>
 <header><h1>Shared pad <span class="tag">TEST BUILD – NOT THE LIVE APP</span></h1><span class="small" id="who"></span></header>
@@ -111,7 +112,7 @@ input.carried::placeholder{color:var(--ink);opacity:.85;font-style:italic}
   <div class="row"><button class="pri" id="signBtn">Sign in</button><button id="makeBtn">Create account</button><button class="small" id="forgotBtn">Forgot password</button></div>
   <p id="signMsg"></p>
   <div id="localBox" hidden>
-    <h3>Test allowed list (local stand-in only)</h3>
+    <h3>Test allowed list (test version only)</h3>
     <p class="small mut">In the real thing this comes from Airtable Employees, copied every hour. Here you can edit it: one "email, role" a line. A role with "Manager" in it gets the view-only screen.</p>
     <textarea id="allowedTxt" rows="5" style="width:100%"></textarea>
     <div class="row"><button class="small" id="allowedSave">Save list</button><button class="small" id="clearAll">Delete all test data</button></div>
@@ -154,6 +155,19 @@ input.carried::placeholder{color:var(--ink);opacity:.85;font-style:italic}
 </main>
 <script>document.getElementById('units').innerHTML=Array.from({length:14},(_,i)=>'<option value="Unit '+(i+1)+'">').join('')</script>
 <script src="firebase-config.js"></script>
+<script>/* In-page questions (a framed page may not be allowed browser pop-ups). uiAsk(text) -> true/false; uiAsk(text,true[,default]) -> typed text or null. */
+window.uiAsk=function(text,input,def){return new Promise(res=>{const d=document.createElement('div');d.className='ask';
+  d.innerHTML='<div class="askbox"><p></p>'+(input?'<input style="width:100%">':'')+'<div class="row"><button class="pri">OK</button><button>Cancel</button></div></div>';
+  d.querySelector('p').textContent=text;const i=d.querySelector('input');if(i&&def)i.value=def;document.body.appendChild(d);(i||d.querySelector('.pri')).focus();
+  const end=v=>{d.remove();res(v)};const [ok,no]=d.querySelectorAll('button');
+  ok.onclick=()=>end(i?(i.value.trim()||null):true);no.onclick=()=>end(i?null:false);d.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}if(e.key==='Escape')no.click()})})};
+window.uiAlert=t=>window.uiAsk(String(t)).then(()=>{});
+/* Files the page makes (saved notes, Excel exports): through the host when it offers saving (Claude artifact), else a normal download. */
+window.padDownload=async function(bytes,name){
+  let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
+  if(dl){try{await dl.save({filename:name,data:new Blob([bytes])})}catch(e){if(e&&e.code!=='declined')uiAlert('Could not save '+name+': '+(e.message||e.code))}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)};
+</script>
 <script src="jszip.min.js"></script>
 <div class="dock" id="dock" hidden>
   <button id="acidBtn">Acid calculator</button>

@@ -13,6 +13,11 @@
    reads ≈ writes × 2 listeners + manager polls ≈ 15,000. */
 (function(){
 'use strict';
+/* Some hosts (a sandboxed frame) block localStorage/sessionStorage: fall back to memory for this visit. */
+for(const k of ['localStorage','sessionStorage']){let ok=false;try{const st=window[k];st.setItem('__t','1');st.removeItem('__t');ok=true}catch(e){}
+  if(!ok){const m=new Map(),st={getItem:x=>m.has(x)?m.get(x):null,setItem:(x,v)=>m.set(x,String(v)),removeItem:x=>m.delete(x),clear:()=>m.clear(),key:i=>[...m.keys()][i]??null,get length(){return m.size}};
+    const px=new Proxy(st,{ownKeys:()=>[...m.keys()],getOwnPropertyDescriptor:(t,x)=>m.has(x)?{value:m.get(x),enumerable:true,configurable:true}:Object.getOwnPropertyDescriptor(t,x),get:(t,x)=>x in t?t[x]:m.get(x)});
+    try{Object.defineProperty(window,k,{value:px,configurable:true})}catch(e){}}}
 const FLUSH_MS=20000, MANAGER_POLL_MS=120000;
 const domainOk=e=>new RegExp('@'+(window.PAD_DOMAIN||'').replace(/\./g,'\\.')+'$','i').test(e||'');
 function setPath(o,path,v){const k=path.split('.');let x=o;for(let i=0;i<k.length-1;i++){if(x[k[i]]==null||typeof x[k[i]]!=='object')x[k[i]]={};x=x[k[i]]}if(v===undefined)delete x[k[k.length-1]];else x[k[k.length-1]]=v}
@@ -105,6 +110,63 @@ function Fire(cfg){
   };
 }
 
-window.PadStore=window.FIREBASE?Fire(window.FIREBASE):Local();
+/* ---------------- Claude artifact (live demo before Firebase) ----------------
+   When this page runs as a Claude artifact with a shared database, every PC that opens the link
+   shares the same pads, live. Sign-in is still the stand-in (accounts kept in that database). */
+function Art(){
+  const L=Local(),SS=sessionStorage,P='padtest.';let db=null,authCb=()=>{};
+  const tab=Math.random().toString(36).slice(2);
+  const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
+  const nest=upd=>{const o={};for(const [k,v] of Object.entries(upd))setPath(o,k,v===undefined?{__delete__:true}:v);return o};
+  const hash=s=>{let h=5381;for(const c of s)h=(h*33^c.charCodeAt(0))>>>0;return h.toString(36)};
+  const me=()=>{try{return JSON.parse(SS.getItem(P+'me'))}catch(e){return null}};
+  let allowed={};
+  const readAllowed=async()=>{const d=await db.doc('config/allowed').get();allowed=d.exists&&d.data().emails?clone(d.data().emails):{};return allowed};
+  const api={
+    mode:'artifact',FLUSH_MS:8000,MANAGER_POLL_MS:20000,
+    async init(){
+      try{db=await Promise.race([window.claude.use('db'),new Promise(r=>setTimeout(()=>r(null),15000))])}catch(e){db=null}
+      if(!db){Object.assign(api,L,{mode:'local'});return}
+      await readAllowed().catch(()=>{});
+    },
+    onAuth(cb){authCb=cb;const u=me();if(u)u.role=allowed[u.email]||u.role;cb(u)},
+    async signIn(email,pw,create){
+      email=String(email).trim().toLowerCase();
+      if(!domainOk(email))throw new Error('Use your @'+window.PAD_DOMAIN+' email.');
+      await readAllowed();const role=roleOf(allowed,email);
+      if(!role)throw new Error(email+' is not on the allowed list.');
+      const ref=db.doc('config/users'),d=await ref.get(),users=d.exists?clone(d.data().emails||{}):{};
+      if(create){if(users[email])throw new Error('That email already has an account. Sign in instead.');if(String(pw).length<6)throw new Error('Password: 6 characters or more.');
+        users[email]=hash(pw);if(d.exists)await ref.update({emails:{[email]:users[email]}});else await ref.set({emails:users})}
+      else if(!users[email])throw new Error('No account for '+email+' yet. Tap "Create account" first.');
+      else if(users[email]!==hash(pw))throw new Error('Wrong password.');
+      const u={email,role};SS.setItem(P+'me',JSON.stringify(u));authCb(u);return u;
+    },
+    async signOut(){SS.removeItem(P+'me');authCb(null)},
+    async resetPw(){throw new Error('Test version: ask Claude to clear the account, or use another test email.')},
+    allowed(){return allowed},
+    async setAllowed(map){await db.doc('config/allowed').set({emails:map});allowed=map},
+    clearAll(){SS.removeItem(P+'me');location.reload()},
+    async listPads(){const q=await db.collection('padIndex').get();return q.docs.map(d=>({id:d.id,...clone(d.data())})).sort((a,b)=>(b.createdAt||0)-(a.createdAt||0))},
+    async createPad(pad){
+      let id=slug(pad.name),i=2;while((await db.doc('pads/'+id).get()).exists)id=slug(pad.name)+'-'+i++;
+      pad.runs=pad.runs||{};await db.doc('pads/'+id).set(pad);await db.doc('padIndex/'+id).set({name:pad.name,createdAt:pad.createdAt});return id;
+    },
+    watchPad(id,cb){return db.doc('pads/'+id).onSnapshot(s=>cb(s.exists?clone(s.data()):null),e=>cb(null,new Error(e.message||e.code)))},
+    async getPad(id){const d=await db.doc('pads/'+id).get();return d.exists?clone(d.data()):null},
+    /* no transactions here: a short lease on the pad document keeps two units from taking the same stage at once */
+    async tx(id,fn){
+      const ref=db.doc('pads/'+id);let ok=false;
+      for(let i=0;i<20&&!ok;i++){const r=await ref.acquire({holder:tab,ttlMs:5000});ok=r.acquired;if(!ok)await new Promise(r=>setTimeout(r,300+Math.random()*300))}
+      if(!ok)throw new Error('The pad is busy – try again.');
+      const d=await ref.get();if(!d.exists)throw new Error('Pad not found');
+      await ref.update(nest(fn(clone(d.data()))));
+    },
+    async update(id,upd){await db.doc('pads/'+id).update(nest(upd))},
+  };
+  return api;
+}
+
+window.PadStore=window.FIREBASE?Fire(window.FIREBASE):(window.claude&&typeof window.claude.use==='function')?Art():Local();
 window.PadStore.setPath=setPath;
 })();
