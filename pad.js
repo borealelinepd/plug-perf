@@ -144,7 +144,7 @@ function render(){
    acid calculator and blasters log (stages.js), and saves into that workbook. */
 const SN=window.SN;
 const bookFor=wl=>SN&&SN.books.find(b=>b.name===wl.file||b.well===wl.name)||null;
-let applying=false;
+let applying=false,openP=null;
 function renderStage(){
   const box=$('stageBox');
   if(!sel||!pad){box.hidden=true;box.dataset.sig='';$('bookBar').hidden=true;if(SN&&SN.cur)SN.selectBook(null);return}
@@ -171,9 +171,14 @@ function renderStage(){
     box.innerHTML=headHtml+(log?`<details><summary class="small">History</summary><ul class="log">${log}</ul></details>`:'');
     $('bookBar').hidden=true;
     (async()=>{
-      if(SN.cur!==book||SN.stage!==sel.n){SN.selectBook(book);await SN.openStage(sel.n)}
-      applying=true;try{SN.putValues('Stage '+sel.n,Object.fromEntries(Object.entries(r&&r.t||{}).filter(([ref])=>!(mine&&pend[k]&&ref in pend[k]))))}finally{applying=false}
+      if(SN.cur!==book||SN.stage!==sel.n){SN.selectBook(book);openP=SN.openStage(sel.n)}
+      await openP;
+      applying=true;SN.remote=true;try{SN.putValues('Stage '+sel.n,Object.fromEntries(Object.entries(r&&r.t||{}).filter(([ref])=>!(mine&&pend[k]&&ref in pend[k]))))}finally{applying=false;SN.remote=false}
       SN.setReadOnly(!mine);
+      if(mine){ /* the stage before on this well: what was typed there carries into this one */
+        const prev=wl.stages.filter(x=>x.n<sel.n).pop(),pr=prev&&runsOf(sel.w,prev.n).pop();
+        if(pr)SN.carryIn(pr[1].t||{});
+      }
     })();
   }else{
     if(SN&&SN.cur)SN.selectBook(null);
@@ -183,9 +188,10 @@ function renderStage(){
     const focus=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.t;
     const rows=timeRows(st,wl.nPerf).map(([ref,lab,depth])=>{
       const v=t[ref]||'',who=tu[ref]&&r&&tu[ref]!==r.unit?` <span class="mut small">(${esc(tu[ref])})</span>`:'';
-      return `<tr><td class="lbl">${esc(lab)}${depth?` <span class="mut">${fx1(depth)}</span>`:''}</td><td>${mine?`<input type="time" data-t="${ref}" value="${esc(v)}"><button class="small now" data-now="${ref}">Now</button>`:`<span class="tv">${esc(v)||'<span class="mut">–</span>'}</span>`}${who}</td></tr>`}).join('');
+      return `<tr><td class="lbl">${esc(lab)}${depth?` <span class="mut">${fx1(depth)}</span>`:''}</td><td>${mine?`<input type="text" class="t24" inputmode="numeric" maxlength="5" placeholder="hh:mm" data-t="${ref}" value="${esc(v)}"><button class="small now" data-now="${ref}">Now</button>`:`<span class="tv">${esc(v)||'<span class="mut">–</span>'}</span>`}${who}</td></tr>`}).join('');
     box.innerHTML=headHtml+`<div class="row"><label>Date ${mine?`<input type="date" data-t="C5" value="${esc(t.C5||'')}">`:`<b>${esc(t.C5||'–')}</b>`}</label></div>
       <table class="f"><tbody>${rows}</tbody></table>${log?`<h3>History</h3><ul class="log">${log}</ul>`:''}`;
+    for(const i of box.querySelectorAll('input.t24'))i.addEventListener('blur',()=>{const v=SN?SN.normT(i.value):i.value;if(v!==i.value){i.value=v;queue(k,i.dataset.t,v)}});
     for(const i of box.querySelectorAll('input[data-t]')){i.addEventListener('input',()=>queue(k,i.dataset.t,i.value));i.addEventListener('change',()=>queue(k,i.dataset.t,i.value))}
     for(const b of box.querySelectorAll('[data-now]'))b.onclick=()=>{const i=box.querySelector(`input[data-t="${b.dataset.now}"]`);i.value=hm(new Date());queue(k,i.dataset.t,i.value);const d=box.querySelector('input[data-t=C5]');if(d&&!d.value){d.value=ymd(new Date());queue(k,'C5',d.value)}};
     if(focus){const i=box.querySelector(`input[data-t="${focus}"]`);if(i)i.focus()}
@@ -256,7 +262,7 @@ setInterval(saveMsg,1000);
 addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>{if(document.hidden)flush()});
 /* Ctrl+Shift+; = the time now, Ctrl+; = today, like Excel */
 addEventListener('keydown',e=>{const el=document.activeElement;if(!e.ctrlKey||!el||!el.dataset||!el.dataset.t||el.dataset.c)return;
-  if(e.key===':'||(e.key===';'&&e.shiftKey)){if(el.type==='time'){el.value=hm(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}}
+  if(e.key===':'||(e.key===';'&&e.shiftKey)){if(el.type==='time'||el.classList.contains('t24')){el.value=hm(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}}
   else if(e.key===';'&&el.type==='date'){el.value=ymd(new Date());el.dispatchEvent(new Event('change'));e.preventDefault()}});
 
 $('modeTag').textContent=S.mode==='local'?'Local stand-in: kept in this browser only. Open a second tab or window and sign in as the other unit to try two units.':'Firebase';

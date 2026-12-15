@@ -164,19 +164,25 @@ const d2s=v=>{v=num(v);if(v==null)return '';const d=new Date(Date.UTC(1899,11,30
 const s2d=s=>{const m=s.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?Math.round((Date.UTC(+m[1],+m[2]-1,+m[3])-Date.UTC(1899,11,30))/864e5):null};
 function shown(kind,v){if(v==null||v==='')return '';if(kind==='time')return t2s(v);if(kind==='date')return d2s(v);if(kind==='num')return num(v)==null?String(v):String(+(+v).toFixed(6));return String(v)}
 
+const TEMPLATE_TXT=new Set(['Blaster in charge','Crew Members(1,2,3…ect)','Client representative name','Plug type','Ball Type','Power Charge']);
 function inp(sh,ref,kind,opt={}){
   const b=cur,c=raw(b,sh,ref);
   const linked=!!c.f;            /* a formula: carried from Stage 1 or Data Entry */
   const typed=linked?'':shown(kind,c.v);
   const ph=linked?shown(kind,val(b,sh,ref)):'';
-  const type=kind==='time'?'time':kind==='date'?'date':'text';
-  const cls=['e',kind==='num'?'n':'',opt.w?'w':''].join(' ');
+  const type=kind==='date'?'date':'text';   /* times: a plain hh:mm box, always 24 h */
+  const carried=linked&&ph!==''&&ph!=='0'&&!TEMPLATE_TXT.has(ph);
+  const cls=['e',kind==='num'?'n':'',opt.w?'w':'',carried?'carried':''].join(' ');
   const list=opt.list?` list="${opt.list}"`:'';
-  const im=kind==='num'?' inputmode="decimal"':'';
+  const im=kind==='num'?' inputmode="decimal"':kind==='time'?' inputmode="numeric" maxlength="5" autocomplete="off"':'';
   let h=`<input type="${type}" class="${cls}" data-c="${esc(sh+'!'+ref)}" data-k="${kind}" data-o="${esc(typed)}" value="${esc(typed)}" placeholder="${esc(ph)}"${list}${im} title="${esc(sh+' '+ref+(linked?' – carried over: '+c.f:''))}">`;
   if(kind==='time')h+=`<button type="button" class="now" data-now>Now</button>`;
+  if(opt.list)h+=`<button type="button" class="pick" data-pick tabindex="-1" title="Show the list">▾</button>`;
   return h;
 }
+/* "745", "0745", "7:45", "7.45", "19 30" -> "07:45"/"19:30"; anything else is left as typed */
+function normT(v){v=String(v||'').trim();if(!v)return '';let m=v.match(/^(\d{1,2})[:.; h]?(\d{2})$/)||v.match(/^(\d{1,2})$/);if(!m)return v;
+  const h=+m[1],mi=m[2]==null?0:+m[2];if(h>23||mi>59)return v;return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0')}
 const ro=(v,w)=>`<input readonly value="${esc(v)}" style="width:${w||90}px" tabindex="-1">`;
 const x=(lab,html)=>`<span class="x">${html}<span>${esc(lab)}</span></span>`;
 const datalist=(id,vals)=>`<datalist id="${id}">${[...new Set(vals.filter(Boolean))].map(v=>`<option value="${esc(v)}">`).join('')}</datalist>`;
@@ -205,8 +211,8 @@ function renderForm(){
   f.innerHTML=`
   <h2>3 · ${esc(b.well)} – Stage ${stage}</h2>
   ${datalist('dlBic',range(b,'Blaster','A',5,14))}${datalist('dlCrew',range(b,'Blaster','B',5,14))}
-  ${datalist('dlWit',range(b,'Blaster','F',2,14))}${datalist('dlPlug',range(b,'Data Entry','K',22,30))}
-  ${datalist('dlBall',range(b,'Data Entry','K',32,34))}${datalist('dlPow',range(b,'Blaster','A',16,23))}
+  ${datalist('dlWit',range(b,'Blaster','F',2,14))}${datalist('dlPlug',[...range(b,'Data Entry','K',22,30),...((window.SN&&SN.extraLists&&SN.extraLists.plug)||[])])}
+  ${datalist('dlBall',range(b,'Data Entry','K',31,34))}${datalist('dlPow',[...range(b,'Blaster','A',16,23),...((window.SN&&SN.extraLists&&SN.extraLists.pow)||[])])}
   <datalist id="dlYes"><option value="YES"></datalist>
   <div class="grid2">
     <div class="fld"><label>Date</label>${inp(S,'C5','date')}</div>
@@ -214,7 +220,7 @@ function renderForm(){
     <div class="fld"><label>Crew members</label>${inp(S,'D7','text',{list:'dlCrew',w:1})}</div>
     <div class="fld"><label>Run witnessed by</label>${inp(S,'E'+L.wit,'text',{list:'dlWit',w:1})}</div>
   </div>
-  <p class="mut" style="font-size:14px">Grey text in a box = carried over from Stage 1 or Data Entry (same as the sheet). Type over it to change it for this stage only.</p>
+  <p class="mut" style="font-size:14px"><i>Slanted text</i> in a box = carried over from the stage before (same as the sheet). Type over it to change it from this stage on.</p>
 
   <h3>Run times</h3>
   <table class="f"><tbody>
@@ -243,16 +249,17 @@ function renderForm(){
   ${perfRows.join('')||'<tr><td colspan="3" class="mut">No perfs this stage.</td></tr>'}
   </tbody></table>
 
-  <h3>Fluids &amp; waiting</h3>
+  <details class="fold"><summary><h3 style="display:inline">Fluids &amp; waiting</h3> <span class="mut" id="otherSum"></span></summary>
   <div class="grid2">
     <div class="fld"><label>m³ H2O before acid</label>${inp(S,'H12','num')}</div>
     <div class="fld"><label>m³ H2O after acid</label>${inp(S,'H14','num')}</div>
     <div class="fld"><label>Waiting on frac (min)</label>${inp(S,'J8','num')}</div>
     <div class="fld"><label>Greasing WH (min)</label>${inp(S,'J9','num')}</div>
-    <div class="fld"><label>Other (min)</label>${inp(S,'J10','num')}</div>
+    <div class="fld"><label>Other (min)<span class="link">E-line ready → pick up lubricator</span></label>${inp(S,'J10','num')} <span class="mut" id="otherHM"></span></div>
     <div class="fld"><label>Other – what</label>${inp(S,'H11','text',{w:1})}</div>
   </div>
 
+  </details>
   <h3>Pull out</h3>
   <table class="f"><tbody>
   ${t(33+sh,'Start POOH',x('BRT released',inp(S,'K'+(33+sh),'text',{list:'dlYes'})))}
@@ -265,6 +272,7 @@ function renderForm(){
   `;
   for(const el of f.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of f.querySelectorAll('[data-now]'))el.onclick=()=>{const i=el.previousElementSibling,d=new Date();i.value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');changed({target:i})};
+  wireBoxes(f);otherMins(false);
   $('saveFileBtn').hidden=!b.handle;
   $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
@@ -272,11 +280,60 @@ function renderForm(){
 }
 function changed(e){
   const el=e.target;el.classList.toggle('chg',el.value!==el.dataset.o);
+  if(stage&&el.dataset.c){const ref=el.dataset.c.split('!')[1];if(ref==='B8'||ref==='B9')otherMins(true)}
   if(window.SN&&SN.onEdit)SN.onEdit(el);   /* the shared pad listens here */
   saveDraft();dockMsg();scheduleAuto();
   if($('acid').classList.contains('open'))calcAcid();
   if($('blaster').classList.contains('open'))renderBlaster();
 }
+/* Other (J10) = minutes from E-line ready (B8) to pick up lubricator (B9), past midnight too; shown as h:mm over an hour */
+const hmText=m=>m==null?'':m<60?m+' min':Math.floor(m/60)+':'+String(m%60).padStart(2,'0');
+function otherMins(write){
+  const S='Stage '+stage,q=r=>document.querySelector(`#form [data-c="${CSS.escape(S+'!'+r)}"]`);
+  const a=q('B8'),b=q('B9'),o=q('J10');if(!a||!b||!o)return;
+  const ta=s2t(normT(a.value)),tb=s2t(normT(b.value));
+  let m=null;if(ta!=null&&tb!=null){m=Math.round((tb-ta)*1440);if(m<0)m+=1440}
+  if(write&&m!=null&&!o.disabled&&o.value!==String(m)){o.value=String(m);changed({target:o})}
+  const cur=num(o.value)??num(o.placeholder);$('otherHM').textContent=cur!=null&&cur>=60?'= '+hmText(cur):'';
+  $('otherSum').textContent=cur!=null?'· other '+hmText(cur):'';
+}
+/* Carried to the next stage until changed: blaster, crew, client rep, pump rates and depths, plug type, ball type,
+   power charge. The workbook does this itself (each stage links to the one before); the shared pad also passes in
+   what the other unit typed on the stage before, in case that stage never went into this unit's workbook. */
+const carryRefs=()=>cur?['C7','D7','E'+cur.L.wit,'D14','F14','D15','F15','D16','F16','G18','J18','G20']:[];
+function carryIn(vals){
+  if(!cur||!stage)return 0;const S='Stage '+stage,plug=num(val(cur,S,'D18'));let n=0;
+  for(const ref of carryRefs()){const v=vals&&vals[ref];
+    if(v==null||v===''||(!plug&&/^(G18|J18|G20)$/.test(ref)))continue;
+    const el=document.querySelector(`#form [data-c="${CSS.escape(S+'!'+ref)}"]`);if(!el||el.disabled||el.value!=='')continue;
+    if(el.placeholder===String(v))continue;   /* the workbook already carries it */
+    el.value=v;changed({target:el});n++}
+  return n;
+}
+/* Boxes: 24 h times tidied on leaving, ▾ opens the list, Enter / arrows move like Excel. */
+function wireBoxes(root){
+  for(const el of root.querySelectorAll('input[data-k=time]'))el.addEventListener('blur',()=>{const v=normT(el.value);if(v!==el.value){el.value=v;changed({target:el})}});
+  for(const b of root.querySelectorAll('[data-pick]'))b.onclick=()=>{const i=b.previousElementSibling;i.focus();try{i.showPicker()}catch(e){}};
+}
+const navable=()=>[...document.querySelectorAll('#form input:not([type=hidden]):not([readonly]):not(:disabled),#form select:not(:disabled),#form textarea:not(:disabled),.drawer.open input:not([readonly]):not(:disabled),.drawer.open select:not(:disabled)')].filter(e=>e.offsetParent);
+function moveFrom(el,dir){
+  const all=navable(),i=all.indexOf(el);if(i<0)return false;let t=null;
+  if(dir==='next')t=all[i+1];else if(dir==='prev')t=all[i-1];
+  else{const r=el.getBoundingClientRect(),cx=r.left+r.width/2;let best=1e9;
+    for(const e of all){if(e===el)continue;const q=e.getBoundingClientRect(),dy=dir==='down'?q.top-r.bottom:r.top-q.bottom;if(dy<-4)continue;
+      const score=Math.max(0,dy)*3+Math.abs(q.left+q.width/2-cx);if(score<best){best=score;t=e}}}
+  if(!t)return false;t.focus();if(t.select&&t.type!=='date')t.select();t.scrollIntoView({block:'nearest'});return true;
+}
+addEventListener('keydown',e=>{
+  const el=e.target;if(!el||!el.matches||!el.matches('#form input,#form select,#form textarea,.drawer input,.drawer select'))return;
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.key==='Enter'&&el.tagName!=='TEXTAREA'){if(moveFrom(el,e.shiftKey?'prev':'next'))e.preventDefault();return}
+  if(el.tagName==='TEXTAREA'||el.tagName==='SELECT'||el.type==='date'||el.list)return;   /* lists use the arrows themselves */
+  const at=el.selectionStart,end=el.selectionEnd,len=el.value.length;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(moveFrom(el,e.key==='ArrowDown'?'down':'up'))e.preventDefault()}
+  else if(e.key==='ArrowRight'&&at===len&&end===len){if(moveFrom(el,'next'))e.preventDefault()}
+  else if(e.key==='ArrowLeft'&&at===0&&end===0){if(moveFrom(el,'prev'))e.preventDefault()}
+});
 const allInputs=()=>[...document.querySelectorAll('[data-c]')];
 const dirty=()=>allInputs().filter(el=>el.value!==el.dataset.o);
 function dockMsg(){const n=dirty().length;$('dockMsg').innerHTML=n?`<b>${n}</b> change${n>1?'s':''} not in the workbook yet (kept on this computer${cur&&cur.handle?', saving shortly':' – Ctrl+S to save'})`:(cur&&cur.handle?'<span class="mut">Saves itself into '+esc(cur.name)+' as you go. Ctrl+S saves now.</span>':'<span class="mut">Opened as a copy, so it can\'t save itself: Ctrl+S or the red button downloads the workbook. Open it with Edge or Chrome\'s Open button to save straight into the file.</span>')}
@@ -340,7 +397,7 @@ function renderAcid(){
   </tbody></table>
   <details id="acidOnce"${once?' open':''} style="margin-top:10px"><summary style="cursor:pointer;font-weight:700;min-height:36px;padding-top:6px">Casing &amp; crossover <span class="mut" style="font-weight:400" id="onceSum"></span></summary>
   <table class="calc"><tbody>${ACID_DE.filter(([r])=>ACID_ONCE.includes(r)).map(row).join('')}</tbody></table></details>
-  <table class="calc"><tbody>
+  <table class="calc" hidden><tbody>
   <tr><td colspan="2"><h3>If starting acid at surface</h3></td></tr>
   <tr><td>Depth once off acid</td><td>${inp(S,'K'+(56+a),'num')}</td></tr>
   <tr><td>Acid rate less than</td><td class="out" id="aK53"></td></tr>
@@ -535,7 +592,7 @@ function edits(withPaste=true){
   const out={};
   for(const el of dirty()){
     const [sh,ref]=splitC(el.dataset.c),k=el.dataset.k,v=el.value.trim();
-    let w=v===''?'':k==='time'?s2t(v):k==='date'?s2d(v):k==='num'?(num(v)??v):v;
+    let w=v===''?'':k==='time'?s2t(normT(v)):k==='date'?s2d(v):k==='num'?(num(v)??v):v;
     (out[sh]=out[sh]||new Map()).set(ref,w);
   }
   /* blaster's pasted info goes under the comments */
@@ -641,7 +698,7 @@ addEventListener('keydown',e=>{
   e.preventDefault();
   const d=new Date(),p2=n=>String(n).padStart(2,'0'),hm=p2(d.getHours())+':'+p2(d.getMinutes());
   const ymd=d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());
-  if(el.type==='time')el.value=hm;
+  if(el.dataset.k==='time')el.value=hm;
   else if(el.type==='date')el.value=ymd;
   else{const ins=e.shiftKey?hm:(d.getMonth()+1)+'/'+d.getDate()+'/'+d.getFullYear();const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;el.value=el.value.slice(0,a)+ins+el.value.slice(b);el.selectionStart=el.selectionEnd=a+ins.length}
   changed({target:el});
@@ -703,6 +760,6 @@ function selectBook(b){cur=b;stage=null;renderForm()}
 function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!/.test(el.dataset.c||''))el.disabled=ro}
 function putValues(sh,vals){let n=0;for(const [ref,v] of Object.entries(vals)){const el=document.querySelector(`#form [data-c="${CSS.escape(sh+'!'+ref)}"]`);
   if(!el||el===document.activeElement||el.value===v)continue;el.value=v;changed({target:el});n++}return n}
-window.SN={books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,onEdit:null,
+window.SN={books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
   get sh(){return cur?cur.L.sh:0}};
 })();
