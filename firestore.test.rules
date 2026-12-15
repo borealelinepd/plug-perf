@@ -1,0 +1,20 @@
+rules_version = '2';
+// Shared pad – TEST rules (Firebase console > Firestore Database > Rules: paste all of this, then Publish).
+// Anyone signed in with a user you added under Authentication > Users can read and write the test pads.
+// Replace with firestore.rules (allowed list from Airtable, email check) before crews use it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /pads/{padId} {
+      allow read, create, update: if request.auth != null;
+      allow delete: if false;
+    }
+    match /padIndex/{padId} {
+      allow read, create: if request.auth != null;
+      allow update, delete: if false;
+    }
+    match /config/{doc} {
+      allow read: if request.auth != null;
+      allow write: if false;
+    }
+  }
+}

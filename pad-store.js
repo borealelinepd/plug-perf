@@ -83,13 +83,16 @@ function Fire(cfg){
     },
     onAuth(cb){authCb=cb;auth.onAuthStateChanged(async u=>{
       if(!u){cb(null);return}
+      /* TEST: sign-ins are made by hand in the Firebase console, so no email check and no allowed list;
+         an email with "manager" in it gets the view-only screen. */
+      if(window.PAD_TEST){cb({email:u.email,role:/manag/i.test(u.email)?'Manager':'Operator'});return}
       if(!u.emailVerified){cb({email:u.email,role:null,unverified:true});return}
       try{await getAllowed()}catch(e){cb({email:u.email,role:null,error:e.message});return}
       cb({email:u.email,role:roleOf(allowed,u.email)});
     })},
     async signIn(email,pw,create){
       email=String(email).trim().toLowerCase();
-      if(!domainOk(email))throw new Error('Use your @'+window.PAD_DOMAIN+' email.');
+      if(!window.PAD_TEST&&!domainOk(email))throw new Error('Use your @'+window.PAD_DOMAIN+' email.');
       if(create){const c=await auth.createUserWithEmailAndPassword(email,pw);await c.user.sendEmailVerification();return}
       await auth.signInWithEmailAndPassword(email,pw);
     },
@@ -167,6 +170,7 @@ function Art(){
   return api;
 }
 
-window.PadStore=window.FIREBASE?Fire(window.FIREBASE):(window.claude&&typeof window.claude.use==='function')?Art():Local();
+const fbSet=c=>c&&typeof c==='object'&&c.apiKey&&!/PASTE/i.test(c.apiKey);
+window.PadStore=fbSet(window.FIREBASE)?Fire(window.FIREBASE):(window.claude&&typeof window.claude.use==='function')?Art():Local();
 window.PadStore.setPath=setPath;
 })();

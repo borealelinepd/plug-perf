@@ -61,10 +61,10 @@ async function showPads(){
     $('padList').innerHTML=ps.length?ps.map(p=>`<button class="padbtn" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${p.createdAt?new Date(p.createdAt).toLocaleDateString():''}</small></button>`).join(''):'<span class="mut">No pads yet.'+(viewOnly()?'':' Make one below.')+'</span>';
     for(const b of $('padList').querySelectorAll('[data-id]'))b.onclick=()=>openPad(b.dataset.id);
     /* live test only: add the example pads (two regression-corpus clients, with their notes workbooks) */
-    if(S.mode==='artifact'&&!viewOnly()&&!ps.some(p=>/\(example\)$/.test(p.name))){
+    if((S.mode==='artifact'||window.PAD_TEST)&&!viewOnly()&&!ps.some(p=>/\(example\)$/.test(p.name))){
       $('padList').insertAdjacentHTML('beforeend','<p><button class="pri" id="exBtn">Add the two example pads (KELT, Cygnet)</button></p>');
       $('exBtn').onclick=async()=>{const b=$('exBtn');b.disabled=true;b.textContent='Adding…';
-        try{const ex=await (await fetch('example-pads.json')).json();for(const p of ex){p.createdAt=Date.now();p.createdBy=user.email;await S.createPad(p)}showPads()}
+        try{const ex=window.EXAMPLE_PADS?JSON.parse(JSON.stringify(window.EXAMPLE_PADS)):await (await fetch('example-pads.json')).json();for(const p of ex){p.createdAt=Date.now();p.createdBy=user.email;await S.createPad(p)}showPads()}
         catch(e){b.disabled=false;b.textContent='Could not add them ('+e.message+') – try again'}}}
   }catch(e){$('padList').innerHTML='<span class="warn">'+esc(e.message)+'</span>'}
 }
@@ -187,7 +187,9 @@ function renderStage(){
       (wl.demo?' <button class="pri" id="demoWb">Open the example workbook for '+esc(wl.name)+'</button>':'');
     if(wl.demo)$('demoWb').onclick=async()=>{const b=$('demoWb');b.disabled=true;b.textContent='Loading…';
       try{const r=await fetch(wl.demo);if(!r.ok)throw new Error('HTTP '+r.status);const buf=await r.arrayBuffer();await SN.addFiles([{file:new File([buf],wl.file)}])}
-      catch(e){b.disabled=false;b.textContent='Could not load it ('+e.message+') – try again'}};
+      catch(e){b.disabled=false;b.textContent='Open the example workbook for '+esc(wl.name);
+        /* a page opened from a folder can't read files by itself: pick it */
+        $('openMsg').innerHTML='Pick <b>'+esc(wl.demo.split('/').pop())+'</b> from the <b>demo</b> folder.';$('openFile').click()}};
     if(mine&&same)return;
     const focus=document.activeElement&&document.activeElement.dataset&&document.activeElement.dataset.t;
     const rows=timeRows(st,wl.nPerf).map(([ref,lab,depth])=>{
@@ -276,8 +278,9 @@ function testBox(){if(S.mode!=='local'&&S.mode!=='artifact')return;
   $('clearAll').hidden=S.mode!=='local';$('clearAll').onclick=async()=>{if(await uiAsk('Delete every test pad, account and time in this browser?')){S.clearAll();location.reload()}};
 }
 
+if(window.PAD_TEST&&S.mode==='firebase'){$('makeBtn').hidden=true}
 const MODES={local:'Local stand-in: kept in this browser only. Open a second tab or window and sign in as the other unit to try two units.',
-  artifact:'LIVE TEST: every computer that opens this link shares the same pads. Test data only – not the live app.',firebase:'Firebase'};
+  artifact:'LIVE TEST: every computer that opens this link shares the same pads. Test data only – not the live app.',firebase:window.PAD_TEST?'FIREBASE TEST: shared by every computer using this folder. Sign in with a user made in the Firebase console. Not the live app.':'Firebase'};
 $('modeTag').textContent='Connecting…';
 S.init().then(()=>{$('modeTag').textContent=MODES[S.mode]||S.mode;testBox();S.onAuth(authChange)}).catch(e=>{$('signMsg').innerHTML='<span class="warn">'+esc(e.message)+'</span>'});
 })();

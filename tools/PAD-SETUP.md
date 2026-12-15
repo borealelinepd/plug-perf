@@ -1,5 +1,13 @@
 # Shared pad (TEST BUILD) – going from the local stand-in to Firebase
 
+## Test mode (now)
+`firebase-config.js` has `window.PAD_TEST = true`: sign-ins are users added by hand in Firebase console > Authentication > Users,
+with no email confirmation and no Airtable list; an email with "manager" in it gets the view-only screen.
+Use `firestore.test.rules` (any signed-in user reads/writes pads). Before crews use it: set PAD_TEST to false,
+publish `firestore.rules`, and set up the Airtable sync below.
+
+## For real
+
 Until this is done, `pad.html` runs on a local stand-in: everything stays in one browser, and two tabs act as two units.
 
 1. **Firebase project** (console.firebase.google.com), Spark (free) plan.
