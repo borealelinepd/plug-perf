@@ -81,6 +81,17 @@ textarea{width:100%;max-width:1100px;min-height:110px}
 #form>h2:first-child{display:none}
 #form[hidden]{display:none}
 body.dockon main{padding-bottom:180px}
+/* tabs, explosives, dashboard */
+.tabb{border-width:1px}.tabb.on{background:var(--ink);color:var(--bg)}
+body.notstages .dock,body.notstages .drawer{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
+.tile{border:2px solid var(--ink);padding:8px 10px}.tile b{display:block;font:800 30px/1.1 system-ui}.tile span{font-size:13px;color:var(--mut)}
+.bar{height:12px;background:var(--soft);border:1px solid var(--line)}.bar i{display:block;height:100%;background:var(--ok)}
+.bar.sm{display:inline-block;width:90px;height:10px;vertical-align:middle}
+table.dash th,table.inv th{font-size:13px;color:var(--mut);text-align:left}.r{text-align:right!important;font-variant-numeric:tabular-nums}
+tr.shortrow td{background:light-dark(#ffe5e9,#3a0d15)}
+table.inv input,table.inv select{min-height:36px;font-size:14px}
+.okc{color:var(--ok);font-weight:600}
 </style>
 </head><body>
 <header><h1>Shared pad <span class="tag">TEST BUILD – NOT THE LIVE APP</span></h1><span class="small" id="who"></span></header>
@@ -117,6 +128,8 @@ body.dockon main{padding-bottom:180px}
   <div class="row"><button class="small" id="backBtn">← Pads</button></div>
   <h2 id="padName" style="border:0;margin-top:4px;padding:0"></h2>
   <div class="small" id="padSub"></div>
+  <div class="row" id="tabs"><button class="tabb" data-tab="stages">Stages</button><button class="tabb" data-tab="inv">Explosives</button><button class="tabb" data-tab="dash">Dashboard</button></div>
+  <div id="stageArea">
   <div class="legend"><span><i class="sw"></i>Free</span><span><i class="sw" style="background:var(--work)"></i>Unit working</span><span><i class="sw" style="background:var(--hand)"></i>Handed off</span><span><i class="sw" style="background:var(--ok)"></i>Done</span></div>
   <div id="wellsBox"></div>
   <div id="stageBox" hidden></div>
@@ -126,6 +139,9 @@ body.dockon main{padding-bottom:180px}
     <div id="recent" class="row"></div>
   </div>
   <div id="form" hidden></div>
+  </div>
+  <div id="invArea" hidden></div>
+  <div id="dashArea" hidden></div>
   <div hidden><div id="wells"></div><div id="stagePick"><div id="stages"></div></div><p id="empty"></p></div>
 </section>
 
@@ -153,4 +169,5 @@ body.dockon main{padding-bottom:180px}
 <script src="stages.js"></script>
 <script src="pad-store.js"></script>
 <script src="pad.js"></script>
+<script src="pad-inv.js"></script>
 </body></html>

@@ -70,7 +70,7 @@ async function showPads(){
 }
 $('unit').oninput=()=>{unit=$('unit').value.trim();localStorage.setItem('padtest.unit',unit)};
 $('testPad').onclick=async()=>{
-  const wells=['A','B'].map((L,w)=>({name:'Test '+L,colour:w?'#0000FF':'#FF0000',stages:Array.from({length:12},(_,i)=>{const plug=5200-i*95-w*3;return {n:i+1,plug:i?plug:null,perfs:[plug-8,plug-26,plug-44,plug-62].map(d=>Math.round(d*10)/10)}})}));
+  const wells=['A','B'].map((L,w)=>({name:'Test '+L,colour:w?'#0000FF':'#FF0000',stages:Array.from({length:12},(_,i)=>{const plug=5200-i*95-w*3;return {n:i+1,plug:i?plug:null,perfs:[plug-8,plug-26,plug-44,plug-62].map(d=>Math.round(d*10)/10),guns:w?['3x23g','3x23g','4x23g','4x23g']:['3x23g','3x23g','3x23g','3x23g']}})}));
   await newPad('Test pad '+new Date().toLocaleString([], {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}),wells);
 };
 $('wbBtn').onclick=()=>$('wbFile').click();
@@ -102,7 +102,7 @@ async function readWell(file){
   let nPerf=0;for(const [r,v] of Object.entries(s1))if(/^C\d+$/.test(r)&&String(v).trim()==='Perforated Wellbore from')nPerf++;
   const num=v=>{const n=+v;return v!=null&&v!==''&&isFinite(n)&&n>0?n:null};
   const nSt=Object.keys(paths).filter(n=>/^Stage \d+$/.test(n)).length,stages=[];
-  for(let n=1;n<=nSt;n++){const r=6+(n-1)*(nPerf+1),plug=num(de['D'+r]),perfs=[];for(let i=1;i<=nPerf;i++){const d=num(de['D'+(r+i)]);if(d)perfs.push(d)}if(plug||perfs.length)stages.push({n,plug,perfs})}
+  for(let n=1;n<=nSt;n++){const r=6+(n-1)*(nPerf+1),plug=num(de['D'+r]),perfs=[],guns=[];for(let i=1;i<=nPerf;i++){const d=num(de['D'+(r+i)]);if(d){perfs.push(d);guns.push(String(de['E'+(r+i)]??'').trim())}}if(plug||perfs.length)stages.push({n,plug,perfs,guns})}
   if(!stages.length)throw new Error('no plug or perf depths on Data Entry');
   return {name:String(de.E2||file.name.replace(/\.xlsx$/i,'')).trim(),colour:COLOURS[String(de.B2||'').trim()]||'#888888',loc:String(de.J1||'').trim(),file:file.name,nPerf,stages};
 }
@@ -119,6 +119,8 @@ function openPad(id){
 }
 function closePad(){flush();if(unsub)unsub();unsub=null;if(poll){clearInterval(poll);document.removeEventListener('visibilitychange',pollTick)}poll=null;pollTick=null;pad=null;padId=null;sel=null}
 $('backBtn').onclick=showPads;
+/* for the explosives inventory and dashboard (pad-inv.js) */
+window.PadApp={get pad(){return pad},get padId(){return padId},get user(){return user},get unit(){return unit},viewOnly,runsOf:(w,n)=>runsOf(w,n),esc,fx1};
 
 /* A stage's runs: run 1, and (2) etc. once miss runs come in. */
 const runsOf=(w,n)=>Object.entries(pad.runs||{}).filter(([k,r])=>r.w===w&&r.n===n).sort((a,b)=>a[1].r-b[1].r);
@@ -135,6 +137,7 @@ function render(){
     wl.stages.map(s=>{const st=stageState(w,s.n),on=sel&&sel.w===w&&sel.n===s.n;return `<button class="st ${st.cls}${on?' on':''}" data-w="${w}" data-n="${s.n}">${s.n}<small>${esc(st.txt)||(s.plug?fx1(s.plug):s.perfs.length+' perfs')}</small></button>`}).join('')+'</div></div>'}).join('');
   for(const b of $('wellsBox').querySelectorAll('.st'))b.onclick=()=>{flush();sel={w:+b.dataset.w,n:+b.dataset.n};render();$('stageBox').scrollIntoView({behavior:'smooth',block:'start'})};
   renderStage();
+  if(window.PadInv)PadInv.render();
 }
 
 /* The well's own notes workbook, if this unit has opened it: then the stage shows the full stage-sheet form,
