@@ -659,9 +659,21 @@ const sendSubj=()=>[txt(val(cur,'Data Entry','E1')),cur.well,'Stage '+stage].fil
 /* Send: one button per address on Data Entry (L30:L33, named by column M), like the sheet's own email links,
    so each person can get it when they need it (done shooting, out of the hole...). Unsaved changes are saved first.
    Browsers can't attach a file to an email link, so attach the saved workbook. */
+let duCache=null;
+function dataUrl(bytes){if(duCache&&duCache.b===bytes)return duCache.u;const a=new Uint8Array(bytes);let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode.apply(null,a.subarray(i,i+0x8000));
+  duCache={b:bytes,u:'data:application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;base64,'+btoa(s)};return duCache.u}
 function renderSend(){
   const l=cur&&stage?sendList():[];
   $('sendBox').innerHTML=l.length?'<span class="mut">Send:</span> '+l.map((x,i)=>`<button class="small" data-s="${i}" title="${esc(x.to)}">${esc(x.lab&&!/^email to\s*$/i.test(x.lab)?x.lab:'Email '+x.to)}</button>`).join(' '):'<span class="mut">No email addresses on Data Entry (L30:L33).</span>';
+  /* Drag the saved workbook straight into the email (Edge/Chrome: drag out as a file), so nobody has to find it in File Explorer. */
+  if(cur&&stage){$('sendBox').insertAdjacentHTML('beforeend',' <span class="dragtile" draggable="true" id="dragTile" title="Drag into your email (or onto the desktop)">📎 Drag <b>'+esc(cur.name)+'</b> into the email</span>');
+    $('dragTile').addEventListener('dragstart',e=>{
+      const url=dataUrl(cur.bytes);  /* a data: link works for a page opened from a file too, where blob: links don't */
+      e.dataTransfer.effectAllowed='copy';
+      e.dataTransfer.setData('DownloadURL','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:'+cur.name.replace(/:/g,'-')+':'+url);
+      e.dataTransfer.setData('text/plain',cur.name);
+      if(dirty().length)$('dockMsg').innerHTML='<span class="warn">The dragged copy is the last saved one – '+dirty().length+' change(s) not in it yet. Ctrl+S, then drag again.</span>';
+    });}
   for(const el of $('sendBox').querySelectorAll('[data-s]'))el.onclick=async()=>{
     const x=l[+el.dataset.s];
     if(dirty().length||localStorage.getItem('snbl:'+draftKey()))await save(!!cur.handle);
