@@ -49,7 +49,7 @@ function syncAllowed() {
     method: 'patch', contentType: 'application/json', payload: JSON.stringify(doc),
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() } });
   p.setProperty('LAST_HASH', hash);
-  return 'written ' + Object.keys(emails).length;
+  Logger.log('written ' + Object.keys(emails).length);
 }
 
 function installHourly() {
