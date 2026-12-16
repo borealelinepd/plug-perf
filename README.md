@@ -5,7 +5,7 @@ Builds filled-in **Boreal Notes** workbooks from the files we get sent — one w
 ## Several wells
 Drop all the files in together. They're grouped into wells by UWI (from the file's UWI row, its name, or its contents); a workbook whose sheets hold different wells is split by sheet, and a sheet with several wells side by side or stacked (each with its own UWI) is split into one well per block. Each well gets a tab in the Wells bar with its own perfs, tally, survey and details; the Blaster section is shared. Any file can be moved to another well (or a new one) in step 1. **Save all ticked wells** writes every well's notes + text files in one go.
 
-Live at https://borealelinepd.github.io/plug-perf/
+Live at https://notes.borealpd.com/
 
 ## Notes versions
 - `notes-7.9.6.xlsx` — Boreal Notes 7.9.6 (default, 12 guns): **120 stages** (Stage 1–120 tabs, offset pages 1I2…119I120, Data Entry blocks to row 1565, Notepad lines to row 1685, Blaster totals over Stage 1:Stage 120), **1000 collars** (Collars!B4:B1003, Notepad collar lines H19:K1018) and **15 markers** (Collars!M4:M33, Notepad marker lines H4:K18, Deviation sheet C3:C17). Same cells as 7.9.4; 7.9.6 fixes the Collars column D counter and speeds up the offset pages' collar and marker lookups (helper cells U3:V4).

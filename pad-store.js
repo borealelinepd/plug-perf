@@ -74,6 +74,17 @@ function Fire(cfg){
   const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(new Error('Could not load '+src));document.head.appendChild(s)});
   let auth,db,allowed=null,authCb=()=>{};
   const getAllowed=async()=>{const d=await db.doc('config/allowed').get();allowed=(d.exists&&d.data().emails)||{};return allowed};
+  async function check(u,cb){
+      if(!u){cb(null);return}
+      try{await u.reload();u=auth.currentUser||u}catch(e){}
+      if(u.emailVerified){try{await u.getIdToken(true)}catch(e){}} /* the rules only see a confirmed email on a fresh token */
+      /* TEST: sign-ins are made by hand in the Firebase console, so no email check and no allowed list;
+         an email with "manager" in it gets the view-only screen. */
+      if(window.PAD_TEST){cb({email:u.email,role:/manag/i.test(u.email)?'Manager':'Operator'});return}
+      if(!u.emailVerified){cb({email:u.email,role:null,unverified:true});return}
+      try{await getAllowed()}catch(e){cb({email:u.email,role:null,error:e.message});return}
+      cb({email:u.email,role:roleOf(allowed,u.email)});
+  }
   return {
     mode:'firebase',FLUSH_MS,MANAGER_POLL_MS,
     async init(){
@@ -81,15 +92,9 @@ function Fire(cfg){
       firebase.initializeApp(cfg);auth=firebase.auth();db=firebase.firestore();
       try{await db.enablePersistence({synchronizeTabs:true})}catch(e){} /* keeps working through a signal drop */
     },
-    onAuth(cb){authCb=cb;auth.onAuthStateChanged(async u=>{
-      if(!u){cb(null);return}
-      /* TEST: sign-ins are made by hand in the Firebase console, so no email check and no allowed list;
-         an email with "manager" in it gets the view-only screen. */
-      if(window.PAD_TEST){cb({email:u.email,role:/manag/i.test(u.email)?'Manager':'Operator'});return}
-      if(!u.emailVerified){cb({email:u.email,role:null,unverified:true});return}
-      try{await getAllowed()}catch(e){cb({email:u.email,role:null,error:e.message});return}
-      cb({email:u.email,role:roleOf(allowed,u.email)});
-    })},
+    onAuth(cb){authCb=cb;auth.onAuthStateChanged(u=>check(u,cb))},
+    /* after Sign in, or "I've confirmed": fetch the account fresh so a just-confirmed email counts, then say where the person stands */
+    async refresh(){const u=auth.currentUser;if(u)await check(u,authCb)},
     async signIn(email,pw,create){
       email=String(email).trim().toLowerCase();
       if(!window.PAD_TEST&&!domainOk(email))throw new Error('Use your @'+window.PAD_DOMAIN+' email.');
@@ -99,7 +104,7 @@ function Fire(cfg){
     async signOut(){await auth.signOut()},
     async resetPw(email){await auth.sendPasswordResetEmail(String(email).trim())},
     async resendVerify(){if(auth.currentUser)await auth.currentUser.sendEmailVerification()},
-    async reload(){if(auth.currentUser){await auth.currentUser.reload();await auth.currentUser.getIdToken(true);authCb&&this.onAuth(authCb)}},
+    async reload(){await this.refresh()},
     allowed(){return allowed||{}},
     async listPads(){const q=await db.collection('padIndex').orderBy('createdAt','desc').limit(30).get();return q.docs.map(d=>({id:d.id,...d.data()}))},
     async createPad(pad){
