@@ -13,7 +13,7 @@ const TABLE = 'Employees';
 const EMAIL_FIELD = 'Email';
 const ROLE_FIELD = 'Position';              // anything with "Manager" in it = view-only
 const ACCESS_FIELD = 'Boreal Notes access'; // only ticked people get in
-const ACTIVE_FIELD = 'Active';              // unticked Active = no access, even if Boreal Notes access is ticked
+const ACTIVE_FIELD = 'Active';              // unticked Active = no access (people only; Position "Unit" rows skip this so units stay off the timesheets)
 const DOMAIN = '';                          // '' = any email domain
 
 function syncAllowed() {
@@ -31,7 +31,8 @@ function syncAllowed() {
       const f = rec.fields, e = String(f[EMAIL_FIELD] || '').trim().toLowerCase();
       if (!e.includes('@') || (DOMAIN && !e.endsWith(DOMAIN))) continue;
       if (!f[ACCESS_FIELD]) continue;
-      if (ACTIVE_FIELD && !f[ACTIVE_FIELD]) continue;
+      const isUnit = /^unit$/i.test(String(f[ROLE_FIELD] || '').trim());
+      if (ACTIVE_FIELD && !f[ACTIVE_FIELD] && !isUnit) continue;
       const role = (Array.isArray(f[ROLE_FIELD]) ? f[ROLE_FIELD].join(', ') : String(f[ROLE_FIELD] || '')).trim() || 'Crew';
       emails[e] = role;
     }
