@@ -309,23 +309,43 @@ function powList(b){
   for(const x of myPow())add(x.name,x.kg,'pc');
   return o;
 }
+/* The Blaster sheet's power charge rows (A16:A23, kg in B), with any swap typed on this stage */
+function sheetPow(){const o=[];for(let r=16;r<=23;r++){const h=box('Blaster!A'+r);o.push({r,name:txt(h?h.value:val(cur,'Blaster','A'+r))})}return o}
+/* Charges no stage of this workbook uses (typed on a stage's power charge, or on this form now): safe to swap out,
+   since the stage blaster logs and the Blaster sheet count each charge by its row. */
+async function unusedPow(){
+  const used=new Set();const S='Stage '+stage;
+  for(let n=1;n<=cur.nStages;n++){const sh='Stage '+n;await sheet(cur,sh);const c=raw(cur,sh,'G20');if(n!==stage&&!c.f&&txt(c.v))used.add(pnorm(c.v))}
+  const el=box(S+'!G20');if(el)used.add(pnorm(el.value||el.placeholder));
+  return sheetPow().filter(x=>x.name&&!used.has(pnorm(x.name)));
+}
 function wirePow(){
   const S='Stage '+stage,el=box(S+'!G20'),nb=$('powNew');if(!el||!nb)return;
-  const check=()=>{
-    const v=txt(el.value),l=powList(cur),hit=l.find(x=>pnorm(x.name)===pnorm(v)),onSheet=range(cur,'Blaster','A',16,23).some(n=>pnorm(n)===pnorm(v));
-    if(!v||el.disabled){nb.hidden=true;return}
-    if(hit&&onSheet){nb.hidden=true;return}
-    const sig=v+'|'+!!hit;if(!nb.hidden&&nb.dataset.sig===sig)return;nb.dataset.sig=sig;
+  const check=async()=>{
+    const v=txt(el.value),l=powList(cur),hit=l.find(x=>pnorm(x.name)===pnorm(v)),onSheet=sheetPow().some(x=>pnorm(x.name)===pnorm(v));
+    if(!v||el.disabled||onSheet){nb.hidden=true;nb.dataset.sig='';return}
+    const sig=v;if(!nb.hidden&&nb.dataset.sig===sig)return;nb.dataset.sig=sig;
+    const free=await unusedPow();
     nb.hidden=false;
-    nb.innerHTML=hit?`<span class="mut" style="font-size:13px">${esc(hit.name)} isn't on this workbook's Blaster sheet list, so the stage's blaster log won't find its kg.</span>`:
-      `<span class="warn" style="font-size:13px">New power charge.</span> <input id="powKg" class="e n" inputmode="decimal" placeholder="kg NEQ each"> <button type="button" class="small" id="powAdd">Add to the list</button> <span class="mut" id="powMsg" style="font-size:13px"></span>`;
-    if(!hit)$('powAdd').onclick=async()=>{
-      const kg=num($('powKg').value);const l2=myPow().filter(x=>pnorm(x.name)!==pnorm(v));l2.push({name:v,kg});localStorage.setItem('sn:pow',JSON.stringify(l2));
-      let msg='Added on this computer.';
-      if(window.SN&&SN.onNewCharge){try{msg=await SN.onNewCharge(v,kg)||msg}catch(e){msg='Not added to the pad: '+(e.message||e)}}
-      const dl=$('dlPow');if(dl)dl.insertAdjacentHTML('beforeend',`<option value="${esc(v)}">`);
-      nb.dataset.sig='';check();if(!nb.hidden)nb.insertAdjacentHTML('beforeend',' <span class="okc" style="font-size:13px">'+esc(msg)+'</span>');
-      else{nb.hidden=false;nb.innerHTML='<span class="okc" style="font-size:13px">'+esc(msg)+'</span>'}
+    nb.innerHTML=`<span class="warn" style="font-size:13px">${hit?esc(hit.name)+' isn\'t on this workbook\'s Blaster sheet list.':'New power charge.'}</span>
+      <input id="powKg" class="e n" inputmode="decimal" placeholder="kg NEQ each" value="${esc(hit&&hit.kg!=null?hit.kg:'')}">
+      ${free.length?`<label style="font-size:13px">swap it in for <select id="powSlot" class="e">${free.map(x=>`<option value="${x.r}">${esc(x.name)}</option>`).join('')}</select></label>`:'<span class="warn" style="font-size:13px">every charge on the Blaster sheet is used on a stage, so it can\'t go on the sheet</span>'}
+      <button type="button" class="small" id="powAdd">${free.length?'Swap in':'Add to the list'}</button>
+      <span class="mut" style="font-size:13px;flex-basis:100%">Only charges no stage uses are offered, so the blaster logs stay right.</span>`;
+    $('powAdd').onclick=async()=>{
+      const kg=num($('powKg').value);if(kg==null){$('powKg').focus();return}
+      const l2=myPow().filter(x=>pnorm(x.name)!==pnorm(v));l2.push({name:v,kg});localStorage.setItem('sn:pow',JSON.stringify(l2));
+      let msg='';
+      const slot=$('powSlot')?+$('powSlot').value:null;
+      if(slot){const old=sheetPow().find(x=>x.r===slot).name;
+        /* hidden boxes: saved with the stage like any other change */
+        for(const [col,nv] of [['A',v],['B',String(kg)]]){const c='Blaster!'+col+slot;let h=box(c);
+          if(!h){const o=txt(val(cur,'Blaster',col+slot));$('form').insertAdjacentHTML('beforeend',`<input type="hidden" data-c="${esc(c)}" data-k="${col==='B'?'num':'text'}" data-o="${esc(o)}" value="">`);h=box(c)}
+          h.value=nv;changed({target:h})}
+        msg=`On the Blaster sheet in place of ${old} (saved with the stage).`}
+      if(window.SN&&SN.onNewCharge&&!hit){try{msg+=' '+(await SN.onNewCharge(v,kg)||'')}catch(e){msg+=' Not added to the pad: '+(e.message||e)}}
+      const dl=$('dlPow');if(dl&&!hit)dl.insertAdjacentHTML('beforeend',`<option value="${esc(v)}">`);
+      nb.dataset.sig='';nb.hidden=false;nb.innerHTML='<span class="okc" style="font-size:13px">'+esc(msg||'Added on this computer.')+'</span>';
     };
   };
   el.addEventListener('change',check);el.addEventListener('blur',check);check();
