@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='37';
+window.NOTES_VER='38';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -549,7 +549,7 @@ function shotPlan(){
       per.push({row:6+(s.n-1)*(P+1)+1+k,g})})}
   if(!per.length)return {mode:'none',why:'no perfs'};
   const set=new Set(per.map(p=>p.g));
-  if(set.size===1&&!set.has(null))return {mode:'all',gun:per[0].g,n:per.length};
+  if(set.size===1&&!set.has(null))return {mode:'all',gun:per[0].g,n:per.length,per};
   const filled=per.filter(p=>p.g).length;
   const have=new Set(guns.map(g=>+g.shots)),need=[...new Set(PP.shotsBy.values())].filter(n=>!have.has(n)).sort((a,b)=>a-b);
   const unlisted=per.filter(p=>!p.g).length-0;
@@ -663,7 +663,10 @@ async function buildWorkbook(){
   de.set('J2',$('wProv').value);
   de.set('B2',colourOf($('wCol').value).name);   // Well Color: the notes' rules colour every sheet from this
   const sp=shotPlan();
-  if(sp.mode==='all')for(let r=7;r<=6+L.per;r++)de.set('E'+r,sp.gun);
+  /* One gun for every perf: type it where the perfs start (stage 1 often has none - toe ports only) and on any row
+     whose gun the stage before didn't have (more guns than the stage before); the sheet carries it down from there.
+     Rows with no perf get nothing, so the stage sheets' blaster logs only count guns that are really run. */
+  if(sp.mode==='all'){const rows=new Set(sp.per.map(p=>p.row));for(const p of sp.per)if(!rows.has(p.row-(L.per+1)))de.set('E'+p.row,sp.gun)}
   else if(sp.mode==='each')sp.per.forEach(p=>{const r=p.row-off;if(r>=6&&r<6+blk)de.set('E'+r,p.g||'')});
   // Collars
   if(tally){

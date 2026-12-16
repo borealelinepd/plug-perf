@@ -65,7 +65,10 @@ const raw=(book,sh,ref)=>((book.cells[sh]||{})[ref])||{f:null,v:null};
 function val(book,sh,ref,depth=0){
   const c=raw(book,sh,ref);
   if(!c.f)return c.v;
-  if(depth<6){const m=c.f.match(/^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+)$/);if(m){const s2=m[1]||sh;if(book.cells[s2])return val(book,s2,m[2]+m[3],depth+1)}}
+  if(depth<(sh==='Data Entry'?200:6)){const m=c.f.match(/^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+)$/);if(m){const s2=m[1]||sh;if(book.cells[s2])return val(book,s2,m[2]+m[3],depth+1)}}
+  /* Data Entry shots carry down: IF('Data Entry'!$D20>0,E7,"") */
+  const q=c.f.match(/^IF\((?:'Data Entry'!)?\$?D(\d+)>0,([A-Z]+\d+),""\)$/);
+  if(q&&sh==='Data Entry'&&depth<200){const d=num(val(book,sh,'D'+q[1]));return d>0?val(book,sh,q[2],depth+1):''}
   return c.v;
 }
 const txt=v=>v==null?'':String(v).trim();
@@ -172,7 +175,7 @@ function inp(sh,ref,kind,opt={}){
   const ph=linked?shown(kind,val(b,sh,ref)):'';
   const type=kind==='date'?'date':'text';   /* times: a plain hh:mm box, always 24 h */
   const carried=linked&&ph!==''&&ph!=='0'&&!TEMPLATE_TXT.has(ph);
-  const cls=['e',kind==='num'?'n':'',opt.w?'w':'',carried?'carried':''].join(' ');
+  const cls=['e',kind==='num'?'n':'',opt.w?'w':'',carried?'carried':'',opt.cls||''].join(' ');
   const list=opt.list?` list="${opt.list}"`:'';
   const im=kind==='num'?' inputmode="decimal"':kind==='time'?' inputmode="numeric" maxlength="5" autocomplete="off"':'';
   let h=`<input type="${type}" class="${cls}" data-c="${esc(sh+'!'+ref)}" data-k="${kind}" data-o="${esc(typed)}" value="${esc(typed)}" placeholder="${esc(ph)}"${list}${im} title="${esc(sh+' '+ref+(linked?' – carried over: '+c.f:''))}">`;
@@ -189,7 +192,7 @@ const datalist=(id,vals)=>`<datalist id="${id}">${[...new Set(vals.filter(Boolea
 function range(b,sh,col,r1,r2){const o=[];for(let r=r1;r<=r2;r++){const v=txt(val(b,sh,col+r));if(v)o.push(v)}return o}
 
 async function openStage(n){
-  stage=n;await sheet(cur,'Stage '+n);
+  stage=n;await sheet(cur,'Stage '+n);await sheet(cur,irName(n));
   for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===n);
   renderForm();
   restoreDraft();
@@ -201,18 +204,24 @@ function renderForm(){
   if(!cur||!stage){f.innerHTML='';return}
   const b=cur,L=b.L,S='Stage '+stage,sh=L.sh,info=stageInfo(b,stage);
   const t=(r,lab,extra='')=>`<tr><td class="lbl">${esc(lab)}</td><td>${inp(S,'B'+r,'time')}</td><td>${extra}</td></tr>`;
+  /* Depths, shots and offsets live on Data Entry (this stage's rows), so a change here goes to the offset sheets,
+     the stage sheet and the Notepad columns the same as typing it on Data Entry. Offsets and shots carry down to
+     the later stages by formula until they are typed over, like the sheet. */
+  const r0=dePlugRow(L,stage),DE='Data Entry';
   const perfRows=[];
   for(let i=0;i<L.nPerf;i++){
-    const r=21+i,d=num(val(b,S,'D'+r));if(!d)continue;
-    const len=num(val(b,S,'D'+(33+sh)))||0;
-    perfRows.push(`<tr><td class="lbl">Perf ${i+1}</td><td>${inp(S,'B'+r,'time')}</td><td>${ro(fx1(d))} – ${ro(fx1(d+len))} mKB &nbsp; ${ro(txt(val(b,S,'H'+r)),120)} <span class="mut">gun</span></td></tr>`);
+    const r=21+i,dr=r0+1+i,d=num(val(b,DE,'D'+dr));
+    perfRows.push(`<tr class="gun" data-i="${i}" data-r="${dr}"${d?'':' hidden'}><td class="lbl">Gun #${i+1}</td><td>${inp(S,'B'+r,'time')}</td>
+      <td class="dep">${inp(DE,'D'+dr,'num',{de:1})}<span class="bot mut"></span></td><td>${inp(DE,'E'+dr,'text',{de:1,cls:'shots'})}</td>
+      <td class="dep">${inp(DE,'F'+dr,'num',{de:1})}</td><td class="ccl dep"></td>
+      <td><button type="button" class="small" data-rm title="Take this gun out (the guns below move up)">✕</button></td></tr>`);
   }
-  const plugD=num(val(b,S,'D18'));
+  const plugD=num(now(DE,'D'+r0));
   f.innerHTML=`
   <h2>3 · ${esc(b.well)} – Stage ${stage}</h2>
   ${datalist('dlBic',range(b,'Blaster','A',5,14))}${datalist('dlCrew',range(b,'Blaster','B',5,14))}
   ${datalist('dlWit',range(b,'Blaster','F',2,14))}${datalist('dlPlug',[...range(b,'Data Entry','K',22,30),...((window.SN&&SN.extraLists&&SN.extraLists.plug)||[])])}
-  ${datalist('dlBall',range(b,'Data Entry','K',31,34))}${datalist('dlPow',[...range(b,'Blaster','A',16,23),...((window.SN&&SN.extraLists&&SN.extraLists.pow)||[])])}
+  ${datalist('dlBall',range(b,'Data Entry','K',31,34))}${datalist('dlPow',powList(b).map(x=>x.name))}
   <datalist id="dlYes"><option value="YES"></datalist>
   <div class="grid2">
     <div class="fld"><label>Date</label>${inp(S,'C5','date')}</div>
@@ -237,17 +246,25 @@ function renderForm(){
   </tbody></table>
 
   <h3>Plug</h3>
+  <table class="f offs"><thead><tr><th></th><th>Time set</th><th>Plug depth (mKB CE)</th><th></th><th>Offset</th><th>CCL depth</th><th></th></tr></thead><tbody>
+  <tr class="plugrow" data-r="${r0}"><td class="lbl">Set bridge plug</td><td>${inp(S,'B18','time')}</td>
+      <td class="dep">${inp(DE,'D'+r0,'num',{de:1})}</td><td></td><td class="dep">${inp(DE,'F'+r0,'num',{de:1})}</td><td class="ccl dep"></td><td></td></tr>
+  </tbody></table>
   <table class="f"><tbody>
-  <tr><td class="lbl">Set bridge plug @ ${plugD?fx1(plugD)+' mKB CE':'<span class="mut">(no plug this stage)</span>'}</td><td>${inp(S,'B18','time')}</td>
-      <td>${x('plug type',inp(S,'G18','text',{list:'dlPlug',w:1}))}${x('ball type',inp(S,'J18','text',{list:'dlBall'}))}</td></tr>
+  <tr><td class="lbl">Plug / ball</td><td></td><td>${x('plug type',inp(S,'G18','text',{list:'dlPlug',w:1}))}${x('ball type',inp(S,'J18','text',{list:'dlBall'}))}</td></tr>
   <tr><td class="lbl">Shear time</td><td>${x('seconds',inp(S,'B19','num'))}</td><td>${x('Ω igniter resistance',inp(S,'D19','num'))}${x('plug S/N',inp(S,'G19','text'))}</td></tr>
-  <tr><td class="lbl">Weight loss</td><td>${x('lbs',inp(S,'B20','num'))}</td><td>${x('MPa gain on plug P/test',inp(S,'D20','num'))}${x('power charge',inp(S,'G20','text',{list:'dlPow',w:1}))}</td></tr>
+  <tr><td class="lbl">Weight loss</td><td>${x('lbs',inp(S,'B20','num'))}</td><td>${x('MPa gain on plug P/test',inp(S,'D20','num'))}${x('power charge',inp(S,'G20','text',{list:'dlPow',w:1}))}<div id="powNew" class="row" hidden style="margin:4px 0"></div></td></tr>
   </tbody></table>
 
   <h3>Perforating</h3>
-  <table class="f"><thead><tr><th></th><th>Time fired</th><th>Interval (from Data Entry)</th></tr></thead><tbody>
-  ${perfRows.join('')||'<tr><td colspan="3" class="mut">No perfs this stage.</td></tr>'}
+  <table class="f offs"><thead><tr><th></th><th>Time fired</th><th>Perf depth (mKB)</th><th>Shots</th><th>Offset</th><th>CCL depth</th><th></th></tr></thead><tbody id="gunRows">
+  ${perfRows.join('')}
+  <tr id="noGuns"><td colspan="7" class="mut">No perfs this stage.</td></tr>
   </tbody></table>
+  <div class="row"><button type="button" class="small" id="addGun">+ Add a gun</button>
+    <button type="button" class="small" id="calcGun">Figure out perf depths…</button>
+    <button type="button" class="small" id="printOff">Print offsets…</button>
+    <span class="mut" style="font-size:13px">Depth, shots and offset go on Data Entry. Offsets and shots carry to the later stages until typed over. A row is crossed out once its time is in.</span></div>
 
   <details class="fold"><summary><h3 style="display:inline">Fluids &amp; waiting</h3> <span class="mut" id="otherSum"></span></summary>
   <div class="grid2">
@@ -272,14 +289,126 @@ function renderForm(){
   `;
   for(const el of f.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of f.querySelectorAll('[data-now]'))el.onclick=()=>{const i=el.previousElementSibling,d=new Date();i.value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');changed({target:i})};
-  wireBoxes(f);otherMins(false);
+  wireBoxes(f);otherMins(false);wireGuns(f);wirePow();
   $('saveFileBtn').hidden=!b.handle;
   $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
-  dockMsg();renderAcid();renderBlaster();renderSend();
+  dockMsg();renderAcid();renderBlaster();renderSend();renderIncident();
 }
+/* ---------- power charges: the Blaster sheet's list, the Explosive inventory 2.6 list, the pad's inventory,
+   and any added on this computer. A new one can be added (name + kg NEQ each) so it's offered next time and,
+   on the shared pad, goes into the pad's explosives inventory. ---------- */
+const POW26=[['3 5/8 Compact',0.456],['Tru-Stage',0.489],['DB #10 slow',0.35],['DB #20 slow',0.46],['DB #10 STD',0.35],['DB #20 STD',0.46],['#7 Eliminator',0.355],['#5.5 Eliminator',0.27]];
+const pnorm=v=>String(v||'').toLowerCase().replace(/\s+/g,'');
+const myPow=()=>{try{return JSON.parse(localStorage.getItem('sn:pow')||'[]')}catch(e){return []}};
+function powList(b){
+  const o=[],add=(name,kg,from)=>{name=txt(name);if(!name||/^power charge$/i.test(name)||o.some(x=>pnorm(x.name)===pnorm(name)))return;o.push({name,kg:num(kg),from})};
+  for(let r=16;r<=23;r++)add(val(b,'Blaster','A'+r),val(b,'Blaster','B'+r),'sheet');
+  for(const [n,k] of POW26)add(n,k,'2.6');
+  for(const n of ((window.SN&&SN.extraLists&&SN.extraLists.pow)||[]))add(n,null,'pad');
+  for(const x of myPow())add(x.name,x.kg,'pc');
+  return o;
+}
+/* The Blaster sheet's power charge rows (A16:A23, kg in B), with any swap typed on this stage */
+function sheetPow(){const o=[];for(let r=16;r<=23;r++){const h=box('Blaster!A'+r);o.push({r,name:txt(h?h.value:val(cur,'Blaster','A'+r))})}return o}
+/* Charges no stage of this workbook uses (typed on a stage's power charge, or on this form now): safe to swap out,
+   since the stage blaster logs and the Blaster sheet count each charge by its row. */
+async function unusedPow(){
+  const used=new Set();const S='Stage '+stage;
+  for(let n=1;n<=cur.nStages;n++){const sh='Stage '+n;await sheet(cur,sh);const c=raw(cur,sh,'G20');if(n!==stage&&!c.f&&txt(c.v))used.add(pnorm(c.v))}
+  const el=box(S+'!G20');if(el)used.add(pnorm(el.value||el.placeholder));
+  return sheetPow().filter(x=>x.name&&!used.has(pnorm(x.name)));
+}
+function wirePow(){
+  const S='Stage '+stage,el=box(S+'!G20'),nb=$('powNew');if(!el||!nb)return;
+  const check=async()=>{
+    const v=txt(el.value),l=powList(cur),hit=l.find(x=>pnorm(x.name)===pnorm(v)),onSheet=sheetPow().some(x=>pnorm(x.name)===pnorm(v));
+    if(!v||el.disabled||onSheet){nb.hidden=true;nb.dataset.sig='';return}
+    const sig=v;if(!nb.hidden&&nb.dataset.sig===sig)return;nb.dataset.sig=sig;
+    const free=await unusedPow();
+    nb.hidden=false;
+    nb.innerHTML=`<span class="warn" style="font-size:13px">${hit?esc(hit.name)+' isn\'t on this workbook\'s Blaster sheet list.':'New power charge.'}</span>
+      <input id="powKg" class="e n" inputmode="decimal" placeholder="kg NEQ each" value="${esc(hit&&hit.kg!=null?hit.kg:'')}">
+      ${free.length?`<label style="font-size:13px">swap it in for <select id="powSlot" class="e">${free.map(x=>`<option value="${x.r}">${esc(x.name)}</option>`).join('')}</select></label>`:'<span class="warn" style="font-size:13px">every charge on the Blaster sheet is used on a stage, so it can\'t go on the sheet</span>'}
+      <button type="button" class="small" id="powAdd">${free.length?'Swap in':'Add to the list'}</button>
+      <span class="mut" style="font-size:13px;flex-basis:100%">Only charges no stage uses are offered, so the blaster logs stay right.</span>`;
+    $('powAdd').onclick=async()=>{
+      const kg=num($('powKg').value);if(kg==null){$('powKg').focus();return}
+      const l2=myPow().filter(x=>pnorm(x.name)!==pnorm(v));l2.push({name:v,kg});localStorage.setItem('sn:pow',JSON.stringify(l2));
+      let msg='';
+      const slot=$('powSlot')?+$('powSlot').value:null;
+      if(slot){const old=sheetPow().find(x=>x.r===slot).name;
+        /* hidden boxes: saved with the stage like any other change */
+        for(const [col,nv] of [['A',v],['B',String(kg)]]){const c='Blaster!'+col+slot;let h=box(c);
+          if(!h){const o=txt(val(cur,'Blaster',col+slot));$('form').insertAdjacentHTML('beforeend',`<input type="hidden" data-c="${esc(c)}" data-k="${col==='B'?'num':'text'}" data-o="${esc(o)}" value="">`);h=box(c)}
+          h.value=nv;changed({target:h})}
+        msg=`On the Blaster sheet in place of ${old} (saved with the stage).`}
+      if(window.SN&&SN.onNewCharge&&!hit){try{msg+=' '+(await SN.onNewCharge(v,kg)||'')}catch(e){msg+=' Not added to the pad: '+(e.message||e)}}
+      const dl=$('dlPow');if(dl&&!hit)dl.insertAdjacentHTML('beforeend',`<option value="${esc(v)}">`);
+      nb.dataset.sig='';nb.hidden=false;nb.innerHTML='<span class="okc" style="font-size:13px">'+esc(msg||'Added on this computer.')+'</span>';
+    };
+  };
+  el.addEventListener('change',check);el.addEventListener('blur',check);check();
+}
+/* ---------- depths, shots, offsets: CCL depth = depth − offset; crossed out once the time is in ---------- */
+const fx=(v,d)=>v==null?'':(Math.round(Math.abs(v)*10**d+1e-9)/10**d*Math.sign(v)).toFixed(d);
+const box=(c)=>document.querySelector(`#form [data-c="${CSS.escape(c)}"]`);
+function updGuns(){
+  if(!cur||!stage)return;const S='Stage '+stage,f=$('form');if(!f)return;
+  const len=num(now(S,'D'+(33+cur.L.sh)))||0;let shown=0;
+  for(const tr of f.querySelectorAll('tr.gun,tr.plugrow')){
+    const r=tr.dataset.r,d=num(now('Data Entry','D'+r)),o=num(now('Data Entry','F'+r))||0;
+    const isPlug=tr.classList.contains('plugrow'),t=isPlug?now(S,'B18'):now(S,'B'+(21+(+tr.dataset.i)));
+    const fired=num(t)!=null;
+    tr.querySelector('.ccl').textContent=d?fx1(d-o):'';
+    tr.classList.toggle('fired',fired&&!!d);
+    if(!isPlug){const eEl=box('Data Entry!E'+r),up=+r-cur.L.block;
+      if(eEl&&raw(cur,'Data Entry','E'+r).f){const c=d&&up>=6?txt(eEl.value===''&&box('Data Entry!E'+up)?box('Data Entry!E'+up).value:val(cur,'Data Entry','E'+up)):'';eEl.placeholder=c;eEl.classList.toggle('carried',!!c)}
+      const dEl=box('Data Entry!D'+r);if(d||(dEl&&dEl===document.activeElement)||tr.dataset.add)tr.hidden=false;
+      if(!tr.hidden)shown++;const bt=tr.querySelector('.bot');if(bt)bt.textContent=d&&len?' – '+fx1(d+len):''}
+  }
+  const ng=$('noGuns');if(ng)ng.hidden=shown>0;
+  const nx=f.querySelector('tr.gun[hidden]');$('addGun').disabled=!nx;
+  $('addGun').title=nx?'':'This workbook holds '+cur.L.nPerf+' guns a stage'+(cur.L.nPerf<20?' – use the 20-gun notes for more':'');
+}
+function wireGuns(f){
+  $('addGun').onclick=()=>{const tr=f.querySelector('tr.gun[hidden]');if(!tr)return;tr.dataset.add='1';tr.hidden=false;updGuns();const i=tr.querySelector('[data-c*="!D"]');if(i)i.focus()};
+  for(const b of f.querySelectorAll('[data-rm]'))b.onclick=()=>removeGun(+b.closest('tr').dataset.i);
+  $('calcGun').onclick=()=>window.OFFS&&OFFS.openCalc();
+  $('printOff').onclick=()=>window.OFFS&&OFFS.openPrint();
+  updGuns();
+}
+/* A gun added to a stage gets the shots of the gun above it when its own row carries none
+   (e.g. the stage before had fewer guns), so the notes and the explosives count stay right. */
+function fillShots(){
+  const rows=[...$('form').querySelectorAll('tr.gun')];let prev='';
+  for(const tr of rows){const r=tr.dataset.r,d=num(now('Data Entry','D'+r)),el=box('Data Entry!E'+r);if(!el)continue;
+    const up=+r-cur.L.block,eff=txt(el.value||el.placeholder||(up>=6?val(cur,'Data Entry','E'+up):''));
+    if(d&&!eff&&prev){el.value=prev;changed({target:el})}
+    if(d)prev=eff||txt(el.value)||prev}
+}
+/* Take gun i out: the depths and shots below move up one row (offsets stay with the gun position). */
+function removeGun(i){
+  const rows=[...$('form').querySelectorAll('tr.gun')],set=(el,v)=>{if(el&&el.value!==v){el.value=v;changed({target:el})}};
+  for(let k=i;k<rows.length;k++){
+    const a=rows[k].dataset.r,nx=rows[k+1];
+    for(const col of ['D','E']){const el=box('Data Entry!'+col+a);const src=nx?box('Data Entry!'+col+nx.dataset.r):null;
+      set(el,src?src.value:'')}
+  }
+  for(const tr of rows)delete tr.dataset.add;
+  updGuns();
+}
+/* the perf calculator fills this stage's gun depths (deepest first, like Data Entry) */
+function fillGuns(depths){
+  if(!cur||!stage)return 0;const rows=[...$('form').querySelectorAll('tr.gun')];let n=0;
+  rows.forEach((tr,k)=>{const el=box('Data Entry!D'+tr.dataset.r);const v=k<depths.length?String(depths[k]):'';if(el.value!==v){el.value=v;changed({target:el})}if(k<depths.length){tr.hidden=false;n++}});
+  updGuns();return n;
+}
+let fillingShots=false;
 function changed(e){
   const el=e.target;el.classList.toggle('chg',el.value!==el.dataset.o);
+  if(stage&&el.dataset.c&&/^Data Entry!D\d+$/.test(el.dataset.c)&&!fillingShots){fillingShots=true;try{fillShots()}finally{fillingShots=false}}
+  if(stage&&el.dataset.c&&(/^Data Entry![DEF]\d+$/.test(el.dataset.c)||/!B(18|2\d|3[0-2]|3[3-9]|40)$/.test(el.dataset.c)))updGuns();
   if(stage&&el.dataset.c){const ref=el.dataset.c.split('!')[1];if(ref==='B8'||ref==='B9')otherMins(true)}
   if(window.SN&&SN.onEdit)SN.onEdit(el);   /* the shared pad listens here */
   saveDraft();dockMsg();scheduleAuto();
@@ -344,6 +473,7 @@ function saveDraft(){const k=draftKey();if(!k)return;const d={};for(const el of 
 function restoreDraft(){const k=draftKey();if(!k)return;let d;try{d=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}if(!d)return;
   let n=0;for(const el of allInputs())if(el.dataset.c in d){el.value=d[el.dataset.c];el.classList.toggle('chg',el.value!==el.dataset.o);n++}
   dockMsg();if(n)$('dockMsg').innerHTML+=' – <b>restored from last time</b>';
+  if($('irOn')&&allInputs().some(el=>/ Incident!/.test(el.dataset.c)&&el.value)){$('irOn').hidden=false;$('irOff').hidden=true}
   renderBlaster();calcAcid();}
 
 /* What the stage would read now: the form where filled, else the workbook. */
@@ -587,6 +717,92 @@ function renderBlaster(){
   ta.oninput=()=>{localStorage.setItem('snbl:'+draftKey(),ta.value)};
 }
 
+/* ---------- incident report: only when a stage needs one ----------
+   A copy of the workbook's own "Incident Report(copy first)" sheet, named "Stage N Incident" and put right after
+   the stage's sheet (what crews do by hand now), filled from the form. Can be filled in after the stage is done. */
+const IR='Incident Report(copy first)';
+const irName=n=>'Stage '+n+' Incident';
+const IR_FIELDS=[['B8','Date','date'],['B9','Run','text'],['B10','Location','text'],['B11','Incident type','text'],['B12','NPT time recorded','text'],
+  ['B13','Wireline unit #','text'],['B14','OSR name','text'],['B15','Boreal crew names','text']];
+const IR_LINES=22;   /* A17:B38: time + what happened */
+function renderIncident(){
+  const body=$('irBody');if(!body)return;
+  if(!cur||!stage){body.innerHTML='';return}
+  const S=irName(stage),has=!!cur.paths[S],any=allInputs().some(el=>el.dataset.c&&el.dataset.c.startsWith(S+'!')&&el.value!=='');
+  $('irBtn').textContent=has?'Incident report ✓':'Incident report';
+  if(!cur.paths[IR]){body.innerHTML='<p class="warn">This workbook has no "'+esc(IR)+'" sheet to copy.</p>';return}
+  const lines=[];for(let i=0;i<IR_LINES;i++){const r=17+i,show=i<8||txt(val(cur,S,'A'+r))||txt(val(cur,S,'B'+r));
+    lines.push(`<tr class="irl"${show?'':' hidden'}><td>${inp(S,'A'+r,'time')}</td><td><input class="e" style="width:100%" data-c="${esc(S+'!B'+r)}" data-k="text" data-o="${esc(txt(raw(cur,S,'B'+r).v))}" value="${esc(txt(raw(cur,S,'B'+r).v))}"></td></tr>`)}
+  body.innerHTML=`
+  <div id="irOff"${has||any?' hidden':''}>
+    <p class="mut" style="margin-top:0">Only if this stage needs one. Adds a copy of the workbook's Incident Report sheet as <b>${esc(S)}</b>, right after the Stage ${stage} sheet, when you save. It can be filled in after the stage is done.</p>
+    <button class="pri" id="irAdd">Add an incident report to Stage ${stage}</button>
+  </div>
+  <div id="irOn"${has||any?'':' hidden'}>
+    <p class="mut" style="margin-top:0">${has?'Saved in the workbook as':'Goes into the workbook as'} <b>${esc(S)}</b>. Fill it in immediately after the incident / miss run.</p>
+    <table class="calc"><tbody>${IR_FIELDS.map(([r,l,k])=>`<tr><td>${esc(l)}</td><td>${inp(S,r,k,{w:1})}</td></tr>`).join('')}</tbody></table>
+    <h3>Time(s) and incident info</h3>
+    <table class="calc irt" style="width:100%"><tbody>${lines.join('')}</tbody></table>
+    <button type="button" class="small" id="irMore">More lines</button>
+    <table class="calc"><tbody>
+      <tr><td>Serial / batch numbers recorded for dets, switches etc., parts marked and kept? (Y/N)</td><td>${inp(S,'A40','text')}</td></tr>
+      <tr><td>All paperwork and files (dump files, data, logs, spill reports, first aid…) saved? (Y/N)</td><td>${inp(S,'A42','text')}</td></tr>
+      <tr><td>Boreal supervisor name</td><td>${inp(S,'B44','text',{w:1})}</td></tr>
+    </tbody></table>
+  </div>`;
+  for(const el of body.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
+  wireBoxes(body);
+  $('irMore').onclick=()=>{const h=[...body.querySelectorAll('tr.irl[hidden]')].slice(0,6);h.forEach(t=>t.hidden=false);if(!body.querySelector('tr.irl[hidden]'))$('irMore').hidden=true};
+  $('irAdd').onclick=()=>{
+    $('irOff').hidden=true;$('irOn').hidden=false;
+    const St='Stage '+stage,set=(ref,v)=>{const el=body.querySelector(`[data-c="${CSS.escape(S+'!'+ref)}"]`);if(el&&!el.value&&v){el.value=v;changed({target:el})}};
+    set('B8',d2s(now(St,'C5'))||d2s(Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)+25569));
+    set('B9',St);set('B10',txt(val(cur,'Data Entry','J1')));
+    set('B14',[txt(now(St,'E'+cur.L.wit))].filter(x=>x&&!TEMPLATE_TXT.has(x)).join(''));
+    set('B15',[txt(now(St,'C7')),txt(now(St,'D7'))].filter(x=>x&&!TEMPLATE_TXT.has(x)).join(', '));
+    const f=body.querySelector(`[data-c="${CSS.escape(S+'!B11')}"]`);if(f)f.focus();
+  };
+}
+/* Copy the template sheet in the zip: sheet XML (+ its picture), new rels, workbook entry right after the stage. */
+async function addIncidentSheet(b,name,after){
+  const zip=b.zip,src=b.paths[IR];if(!src)throw new Error('no "'+IR+'" sheet in this workbook to copy');
+  const files=Object.keys(zip.files),next=re=>{let m=0;for(const f of files){const x=f.match(re);if(x)m=Math.max(m,+x[1])}return m+1};
+  const sn=next(/^xl\/worksheets\/sheet(\d+)\.xml$/),np='xl/worksheets/sheet'+sn+'.xml';
+  const relP=p=>p.replace(/([^/]+)$/,'_rels/$1.rels');
+  let x=await zip.file(src).async('string');
+  /* no comments/printer settings on the copy (their parts can't be shared); keep the logo and the email link */
+  x=x.replace(/\s+xr:uid="[^"]*"/g,'').replace(/<legacyDrawing[^>]*\/>/,'').replace(/(<pageSetup[^>]*?)\s+r:id="[^"]*"/,'$1').replace(/\s+tabSelected="1"/,'');
+  zip.file(np,x);
+  const ct=parseX(await zip.file('[Content_Types].xml').async('string')),CT='http://schemas.openxmlformats.org/package/2006/content-types';
+  const over=(part,type)=>{const o=ct.createElementNS(CT,'Override');o.setAttribute('PartName','/'+part);o.setAttribute('ContentType',type);ct.documentElement.appendChild(o)};
+  over(np,'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
+  const sr=zip.file(relP(src));
+  if(sr){const rd=parseX(await sr.async('string'));
+    for(const r of [...rd.documentElement.children]){const t=r.getAttribute('Type')||'';
+      if(/\/hyperlink$/.test(t))continue;
+      if(/\/drawing$/.test(t)){
+        const dp=new URL(r.getAttribute('Target'),'http://x/'+src).pathname.slice(1),dn=next(/^xl\/drawings\/drawing(\d+)\.xml$/),ndp='xl/drawings/drawing'+dn+'.xml';
+        zip.file(ndp,await zip.file(dp).async('string'));const dr=zip.file(relP(dp));if(dr)zip.file(relP(ndp),await dr.async('string'));
+        over(ndp,'application/vnd.openxmlformats-officedocument.drawing+xml');r.setAttribute('Target','../drawings/drawing'+dn+'.xml');continue}
+      r.remove()}
+    zip.file(relP(np),serX(rd))}
+  zip.file('[Content_Types].xml',serX(ct));
+  /* workbook: the new sheet right after the stage; sheet-scoped names and the view shift along */
+  const wb=parseX(await zip.file('xl/workbook.xml').async('string')),rp='xl/_rels/workbook.xml.rels',rl=parseX(await zip.file(rp).async('string'));
+  const ids=[...rl.documentElement.children].map(r=>+(r.getAttribute('Id').match(/\d+/)||[0])[0]),rid='rId'+(Math.max(0,...ids)+1);
+  const rel=rl.createElementNS(rl.documentElement.namespaceURI,'Relationship');rel.setAttribute('Id',rid);
+  rel.setAttribute('Type','http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet');rel.setAttribute('Target','worksheets/sheet'+sn+'.xml');
+  rl.documentElement.appendChild(rel);zip.file(rp,serX(rl));
+  const shs=[...wb.getElementsByTagNameNS(NS,'sheet')],ai=shs.findIndex(e=>e.getAttribute('name')===after),idx=ai<0?shs.length:ai+1;
+  const ne=wb.createElementNS(NS,'sheet');ne.setAttribute('name',name);ne.setAttribute('sheetId',String(Math.max(...shs.map(e=>+e.getAttribute('sheetId')))+1));
+  ne.setAttributeNS(RNS,'r:id',rid);
+  const parent=shs[0].parentNode;parent.insertBefore(ne,idx<shs.length?shs[idx]:null);
+  for(const d of wb.getElementsByTagNameNS(NS,'definedName')){const l=d.getAttribute('localSheetId');if(l!=null&&+l>=idx)d.setAttribute('localSheetId',String(+l+1))}
+  for(const v of wb.getElementsByTagNameNS(NS,'workbookView'))for(const a of ['activeTab','firstSheet']){const l=v.getAttribute(a);if(l!=null&&+l>=idx)v.setAttribute(a,String(+l+1))}
+  zip.file('xl/workbook.xml',serX(wb));
+  b.paths[name]=np;
+}
+
 /* ---------- saving ---------- */
 function edits(withPaste=true){
   const out={};
@@ -614,7 +830,7 @@ function setCells(doc,cells){  /* same as the main app's notes.js */
     for(const x of row.children){const xc=colNum((x.getAttribute('r')||'').replace(/\d+/g,''));if(xc===cn){c=x;break}if(xc>cn){after=x;break}}
     if(!c){c=doc.createElementNS(NS,'c');c.setAttribute('r',ref);row.insertBefore(c,after)}
     const f=c.getElementsByTagNameNS(NS,'f')[0];
-    if(f&&f.getAttribute('t')==='shared'&&f.getAttribute('ref')){skipped.push(ref);continue}
+    if(f&&f.getAttribute('t')==='shared'&&f.getAttribute('ref')&&!promoteShared(sd,c,f)){skipped.push(ref);continue}
     while(c.firstChild)c.removeChild(c.firstChild);c.removeAttribute('t');
     if(v==null||v==='')continue;
     if(typeof v==='number'){const e=doc.createElementNS(NS,'v');e.textContent=String(v);c.appendChild(e)}
@@ -622,9 +838,27 @@ function setCells(doc,cells){  /* same as the main app's notes.js */
   }
   return skipped;
 }
+/* Typing over the first cell of a shared formula (e.g. Data Entry F19, the offsets carried down F19:F82):
+   hand the formula to the next cell of the group first, so the cells below keep theirs. */
+function shiftF(f,dr,dc){
+  return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(/(^|[^A-Za-z0-9_.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\dA-Za-z_(])/g,
+    (m,pre,dc$,col,dr$,row)=>pre+dc$+(dc$?col:colName(colNum(col)+dc))+dr$+(dr$?row:String(+row+dr)))).join('');
+}
+function promoteShared(sd,master,f){
+  const si=f.getAttribute('si'),text=f.textContent,mref=master.getAttribute('r');if(!text)return false;
+  const mem=[...sd.getElementsByTagNameNS(NS,'f')].filter(x=>x!==f&&x.getAttribute('t')==='shared'&&x.getAttribute('si')===si);
+  if(!mem.length)return true;
+  const at=r=>{const m=r.match(/([A-Z]+)(\d+)/);return [colNum(m[1]),+m[2]]};
+  const [mc,mr]=at(mref),nf=mem[0],nref=nf.parentNode.getAttribute('r'),[nc,nr]=at(nref);
+  let c1=1e9,r1=1e9,c2=0,r2=0;for(const x of mem){const [c,r]=at(x.parentNode.getAttribute('r'));c1=Math.min(c1,c);r1=Math.min(r1,r);c2=Math.max(c2,c);r2=Math.max(r2,r)}
+  nf.textContent=shiftF(text,nr-mr,nc-mc);
+  nf.setAttribute('ref',colName(c1)+r1+(c1===c2&&r1===r2?'':':'+colName(c2)+r2));
+  return true;
+}
 async function apply(bytes,ed){
   const b=await loadBook(bytes,cur.name,null,0);   /* fresh read: paths + check it's still a notes workbook */
   const zip=b.zip,skipped=[];
+  for(const sh of Object.keys(ed)){const m=sh.match(/^Stage (\d+) Incident$/);if(m&&!b.paths[sh])await addIncidentSheet(b,sh,'Stage '+m[1])}
   for(const [sh,cells] of Object.entries(ed)){
     const p=b.paths[sh];if(!p)throw new Error('sheet "'+sh+'" not found');
     const doc=parseX(await zip.file(p).async('string'));skipped.push(...setCells(doc,cells).map(r=>sh+' '+r));
@@ -659,7 +893,7 @@ async function save(toFile,quiet=false){
     else download(out,cur.name);
     const f=cur.handle?await cur.handle.getFile():null;
     const nb=await loadBook(out.buffer,cur.name,cur.handle,f?f.lastModified:0);
-    const i=books.indexOf(cur);books[i]=nb;cur=nb;await sheet(cur,'Stage '+stage);
+    const i=books.indexOf(cur);books[i]=nb;cur=nb;await sheet(cur,'Stage '+stage);await sheet(cur,irName(stage));
     lastOut=new File([out],cur.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     const t=new Date(),hm=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
     const tail=esc(note)+(skipped.length?` <span class="warn">Not written (shared formula in the sheet): ${esc(skipped.join(', '))}</span>`:'');
@@ -671,7 +905,7 @@ async function save(toFile,quiet=false){
       $('dockMsg').innerHTML=`<span class="okc">Saved into ${esc(cur.name)} at ${hm}.</span> `+(dirty().length?$('dockMsg').innerHTML:'')+tail;
     }else{
       localStorage.removeItem(draftKey());localStorage.removeItem('snbl:'+draftKey());
-      const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);renderForm();
+      const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);await sheet(cur,irName(keep));renderForm();
       for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===keep);
       $('shareBtn').hidden=false;
       $('dockMsg').innerHTML=`<span class="okc">Stage ${keep} saved ${toFile?'into '+esc(cur.name):'– copy downloaded as '+esc(cur.name)} at ${hm}.</span>`+tail;
@@ -747,19 +981,24 @@ $('shareBtn').onclick=async()=>{
 };
 
 /* ---------- drawers ---------- */
-function closeDrawers(){$('acid').classList.remove('open');$('blaster').classList.remove('open')}
+function closeDrawers(){for(const d of document.querySelectorAll('.drawer'))d.classList.remove('open')}
 $('acidBtn').onclick=()=>{const o=$('acid').classList.contains('open');closeDrawers();if(!o){$('acid').classList.add('open');calcAcid()}};
 $('blBtn').onclick=()=>{const o=$('blaster').classList.contains('open');closeDrawers();if(!o){renderBlaster();$('blaster').classList.add('open')}};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=closeDrawers;
 addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
 addEventListener('beforeunload',e=>{if(cur&&stage&&dirty().length){saveDraft()}});
 
+document.head.insertAdjacentHTML('beforeend','<style>#irBody .calc input.w{width:230px}#irBody .calc input[type=date]{width:160px}#irBody .irt td:first-child{width:1%;white-space:nowrap}</style>');
+$('blBtn').insertAdjacentHTML('afterend',' <button id="irBtn">Incident report</button>');
+document.body.insertAdjacentHTML('beforeend','<aside class="drawer" id="incident" aria-label="Incident report"><h2>Incident report <button class="small" data-close="incident">Close ✕</button></h2><div id="irBody"></div></aside>');
+$('irBtn').onclick=()=>{const o=$('incident').classList.contains('open');closeDrawers();if(!o)$('incident').classList.add('open')};
+document.querySelector('[data-close="incident"]').onclick=closeDrawers;
 renderWells();renderRecent();
 /* For the shared pad: pick a well's workbook, show a stage, lock it, and put the other unit's entries in. */
 function selectBook(b){cur=b;stage=null;renderForm()}
-function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!/.test(el.dataset.c||''))el.disabled=ro}
+function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!K\d+$/.test(el.dataset.c||''))el.disabled=ro}
 function putValues(sh,vals){let n=0;for(const [ref,v] of Object.entries(vals)){const el=document.querySelector(`#form [data-c="${CSS.escape(sh+'!'+ref)}"]`);
   if(!el||el===document.activeElement||el.value===v)continue;el.value=v;changed({target:el});n++}return n}
-window.SN={books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
+window.SN={powList:b=>powList(b||cur),onNewCharge:null,_:{val,raw,sheet,num,txt,fx1,esc,now,dePlugRow,stageInfo,datalist:null},fillGuns,updGuns,books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
   get sh(){return cur?cur.L.sh:0}};
 })();

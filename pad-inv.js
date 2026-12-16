@@ -63,7 +63,13 @@ function sums(){
   for(const x of Object.values(it)){x.onHand=x.rx-x.used;x.short=Math.max(0,x.need-x.onHand)}
   const L=items.map(i=>it[i.id]),kg=f=>L.reduce((t,i)=>t+f(i),0);
   const neq={rx:kg(i=>i.rxNeq||0),used:kg(i=>i.used*(+i.neq||0)),onHand:kg(i=>i.onHand>0?i.onHand*(+i.neq||0):0),need:kg(i=>i.need*(+i.neq||0))};
-  return {neq,items:L,wells,total:wells.reduce((s,w)=>s+w.total,0),done:wells.reduce((s,w)=>s+w.done,0)};
+  /* stages per day: by the stage's RIH date (the date on the stage, C5), else the day it was marked done */
+  const days={};
+  p.wells.forEach((wl,w)=>{for(const st of wl.stages){const rs=A.runsOf(w,st.n),last=rs.length?rs[rs.length-1][1]:null;if(!last||last.status!=='done')continue;
+    let d=String((last.t||{}).C5||'').trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){if(!last.doneAt)continue;const t=new Date(last.doneAt);d=t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0')}
+    const x=days[d]=days[d]||{d,n:0,wells:{}};x.n++;x.wells[wl.name]=(x.wells[wl.name]||0)+1}});
+  const perDay=Object.values(days).sort((a,b)=>a.d<b.d?1:-1);
+  return {neq,items:L,wells,perDay,total:wells.reduce((s,w)=>s+w.total,0),done:wells.reduce((s,w)=>s+w.done,0)};
 }
 
 /* ---------- tabs ---------- */
@@ -103,6 +109,10 @@ function renderDash(){
   <table class="f dash"><thead><tr><th>Well</th><th class="r">Total</th><th class="r">Done</th><th class="r">Left</th><th>% complete</th></tr></thead><tbody>
   ${s.wells.map(w=>{const p=w.total?Math.round(w.done/w.total*100):0;return `<tr><td><span class="sw" style="background:${esc(w.colour)}"></span> ${esc(w.name)}</td><td class="r">${w.total}</td><td class="r">${w.done}</td><td class="r">${w.total-w.done}</td><td><div class="bar sm"><i style="width:${p}%"></i></div> ${p}%</td></tr>`}).join('')}
   </tbody></table>
+  <h3>Stages per day</h3>
+  ${s.perDay.length?`<table class="f dash"><thead><tr><th>RIH date</th><th class="r">Stages done</th><th>By well</th></tr></thead><tbody>
+  ${s.perDay.map(x=>`<tr><td>${esc(new Date(x.d+'T12:00').toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'}))}</td><td class="r"><b>${x.n}</b></td><td>${Object.entries(x.wells).map(([w,n])=>esc(w)+' '+n).join(' · ')}</td></tr>`).join('')}
+  <tr class="tot"><td>Average a day</td><td class="r"><b>${(s.done/s.perDay.length).toFixed(1)}</b></td><td></td></tr></tbody></table>`:'<p class="mut">No stages done yet.</p>'}
   <h3>Explosives</h3>
   ${s.items.length?`${shorts.length?`<p class="warn">Short for the stages left: ${shorts.map(i=>esc(i.name)+' '+i.short).join(', ')}</p>`:'<p class="okc">Enough on hand for every stage left.</p>'}
   <div style="overflow:auto"><table class="f dash"><thead><tr><th>Item</th><th>Kind</th><th class="r">Received</th><th class="r">Used</th><th class="r">On hand</th><th class="r">Needed for stages left</th><th class="r">Short</th><th class="r">NEQ kg each</th><th class="r">NEQ kg on hand</th></tr></thead><tbody>
@@ -183,6 +193,7 @@ async function exportXlsx(){
       ...s.items.map(i=>[i.name,catName(i.cat),i.rx,i.used,i.onHand,i.need,i.short,i.neq??'',i.neq?+(i.onHand*i.neq).toFixed(3):'']),[],
       ['NEQ kg total for the pad (received)',+s.neq.rx.toFixed(3)],['NEQ kg on hand',+s.neq.onHand.toFixed(3)],['NEQ kg used',+s.neq.used.toFixed(3)],['NEQ kg needed for stages left',+s.neq.need.toFixed(3)]]],
     ['Stages',[['Well','Total stages','Stages completed','Stages remaining','% complete'],...s.wells.map(w=>[w.name,w.total,w.done,w.total-w.done,w.total?+(w.done/w.total*100).toFixed(1):0])]],
+    ['Stages per day',[['RIH date','Stages done',...p.wells.map(w=>w.name)],...s.perDay.map(x=>[x.d,x.n,...p.wells.map(w=>x.wells[w.name]||0)])]],
     ['Deliveries',[['Date','Item','Qty','NEQ kg each','TDG','Unit','By'],...rx.map(r=>[new Date(r.at).toLocaleString(),(items.find(i=>i.id===r.item)||{}).name||'',r.qty,r.neq??'',r.tdg||'',r.unit||'',r.by||''])]],
     ['Used',[['Date','Well','Stage','Unit',...items.map(i=>i.name)],...s.wells.flatMap(w=>w.usedBy).sort((a,b)=>(a.at||0)-(b.at||0)).map(u=>[u.at?new Date(u.at).toLocaleString():'',u.well,u.n,u.unit,...items.map(i=>u.use[i.id]||0)])]],
   ];
@@ -210,5 +221,14 @@ async function xlsx(sheets){
   return z.generateAsync({type:'uint8array',compression:'DEFLATE'});
 }
 
+/* a power charge typed on a stage that isn't in the list: add it to the pad's inventory */
+if(window.SN)SN.onNewCharge=async(name,kg)=>{
+  if(!A.pad)return 'Added on this computer.';
+  if(A.viewOnly())return 'Added on this computer (view-only: not added to the pad).';
+  const {items}=inv();if(items.some(i=>norm(i.name)===norm(name)))return 'Already in the pad inventory.';
+  const it={id:'i'+Date.now().toString(36),cat:'charge',name,per:'plug',qty:1,neq:kg??null};
+  await S.tx(A.padId,p=>({'inv.items':[...((p.inv&&p.inv.items)||[]),it]}));
+  render();return 'Added to the pad inventory (Explosives tab).';
+};
 window.PadInv={render,sums,stageUse};
 })();
