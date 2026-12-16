@@ -192,7 +192,7 @@ const datalist=(id,vals)=>`<datalist id="${id}">${[...new Set(vals.filter(Boolea
 function range(b,sh,col,r1,r2){const o=[];for(let r=r1;r<=r2;r++){const v=txt(val(b,sh,col+r));if(v)o.push(v)}return o}
 
 async function openStage(n){
-  stage=n;await sheet(cur,'Stage '+n);
+  stage=n;await sheet(cur,'Stage '+n);await sheet(cur,irName(n));
   for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===n);
   renderForm();
   restoreDraft();
@@ -293,7 +293,7 @@ function renderForm(){
   $('saveFileBtn').hidden=!b.handle;
   $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
-  dockMsg();renderAcid();renderBlaster();renderSend();
+  dockMsg();renderAcid();renderBlaster();renderSend();renderIncident();
 }
 /* ---------- power charges: the Blaster sheet's list, the Explosive inventory 2.6 list, the pad's inventory,
    and any added on this computer. A new one can be added (name + kg NEQ each) so it's offered next time and,
@@ -473,6 +473,7 @@ function saveDraft(){const k=draftKey();if(!k)return;const d={};for(const el of 
 function restoreDraft(){const k=draftKey();if(!k)return;let d;try{d=JSON.parse(localStorage.getItem(k)||'null')}catch(e){}if(!d)return;
   let n=0;for(const el of allInputs())if(el.dataset.c in d){el.value=d[el.dataset.c];el.classList.toggle('chg',el.value!==el.dataset.o);n++}
   dockMsg();if(n)$('dockMsg').innerHTML+=' – <b>restored from last time</b>';
+  if($('irOn')&&allInputs().some(el=>/ Incident!/.test(el.dataset.c)&&el.value)){$('irOn').hidden=false;$('irOff').hidden=true}
   renderBlaster();calcAcid();}
 
 /* What the stage would read now: the form where filled, else the workbook. */
@@ -716,6 +717,92 @@ function renderBlaster(){
   ta.oninput=()=>{localStorage.setItem('snbl:'+draftKey(),ta.value)};
 }
 
+/* ---------- incident report: only when a stage needs one ----------
+   A copy of the workbook's own "Incident Report(copy first)" sheet, named "Stage N Incident" and put right after
+   the stage's sheet (what crews do by hand now), filled from the form. Can be filled in after the stage is done. */
+const IR='Incident Report(copy first)';
+const irName=n=>'Stage '+n+' Incident';
+const IR_FIELDS=[['B8','Date','date'],['B9','Run','text'],['B10','Location','text'],['B11','Incident type','text'],['B12','NPT time recorded','text'],
+  ['B13','Wireline unit #','text'],['B14','OSR name','text'],['B15','Boreal crew names','text']];
+const IR_LINES=22;   /* A17:B38: time + what happened */
+function renderIncident(){
+  const body=$('irBody');if(!body)return;
+  if(!cur||!stage){body.innerHTML='';return}
+  const S=irName(stage),has=!!cur.paths[S],any=allInputs().some(el=>el.dataset.c&&el.dataset.c.startsWith(S+'!')&&el.value!=='');
+  $('irBtn').textContent=has?'Incident report ✓':'Incident report';
+  if(!cur.paths[IR]){body.innerHTML='<p class="warn">This workbook has no "'+esc(IR)+'" sheet to copy.</p>';return}
+  const lines=[];for(let i=0;i<IR_LINES;i++){const r=17+i,show=i<8||txt(val(cur,S,'A'+r))||txt(val(cur,S,'B'+r));
+    lines.push(`<tr class="irl"${show?'':' hidden'}><td>${inp(S,'A'+r,'time')}</td><td><input class="e" style="width:100%" data-c="${esc(S+'!B'+r)}" data-k="text" data-o="${esc(txt(raw(cur,S,'B'+r).v))}" value="${esc(txt(raw(cur,S,'B'+r).v))}"></td></tr>`)}
+  body.innerHTML=`
+  <div id="irOff"${has||any?' hidden':''}>
+    <p class="mut" style="margin-top:0">Only if this stage needs one. Adds a copy of the workbook's Incident Report sheet as <b>${esc(S)}</b>, right after the Stage ${stage} sheet, when you save. It can be filled in after the stage is done.</p>
+    <button class="pri" id="irAdd">Add an incident report to Stage ${stage}</button>
+  </div>
+  <div id="irOn"${has||any?'':' hidden'}>
+    <p class="mut" style="margin-top:0">${has?'Saved in the workbook as':'Goes into the workbook as'} <b>${esc(S)}</b>. Fill it in immediately after the incident / miss run.</p>
+    <table class="calc"><tbody>${IR_FIELDS.map(([r,l,k])=>`<tr><td>${esc(l)}</td><td>${inp(S,r,k,{w:1})}</td></tr>`).join('')}</tbody></table>
+    <h3>Time(s) and incident info</h3>
+    <table class="calc irt" style="width:100%"><tbody>${lines.join('')}</tbody></table>
+    <button type="button" class="small" id="irMore">More lines</button>
+    <table class="calc"><tbody>
+      <tr><td>Serial / batch numbers recorded for dets, switches etc., parts marked and kept? (Y/N)</td><td>${inp(S,'A40','text')}</td></tr>
+      <tr><td>All paperwork and files (dump files, data, logs, spill reports, first aid…) saved? (Y/N)</td><td>${inp(S,'A42','text')}</td></tr>
+      <tr><td>Boreal supervisor name</td><td>${inp(S,'B44','text',{w:1})}</td></tr>
+    </tbody></table>
+  </div>`;
+  for(const el of body.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
+  wireBoxes(body);
+  $('irMore').onclick=()=>{const h=[...body.querySelectorAll('tr.irl[hidden]')].slice(0,6);h.forEach(t=>t.hidden=false);if(!body.querySelector('tr.irl[hidden]'))$('irMore').hidden=true};
+  $('irAdd').onclick=()=>{
+    $('irOff').hidden=true;$('irOn').hidden=false;
+    const St='Stage '+stage,set=(ref,v)=>{const el=body.querySelector(`[data-c="${CSS.escape(S+'!'+ref)}"]`);if(el&&!el.value&&v){el.value=v;changed({target:el})}};
+    set('B8',d2s(now(St,'C5'))||d2s(Math.floor((Date.now()-new Date().getTimezoneOffset()*6e4)/864e5)+25569));
+    set('B9',St);set('B10',txt(val(cur,'Data Entry','J1')));
+    set('B14',[txt(now(St,'E'+cur.L.wit))].filter(x=>x&&!TEMPLATE_TXT.has(x)).join(''));
+    set('B15',[txt(now(St,'C7')),txt(now(St,'D7'))].filter(x=>x&&!TEMPLATE_TXT.has(x)).join(', '));
+    const f=body.querySelector(`[data-c="${CSS.escape(S+'!B11')}"]`);if(f)f.focus();
+  };
+}
+/* Copy the template sheet in the zip: sheet XML (+ its picture), new rels, workbook entry right after the stage. */
+async function addIncidentSheet(b,name,after){
+  const zip=b.zip,src=b.paths[IR];if(!src)throw new Error('no "'+IR+'" sheet in this workbook to copy');
+  const files=Object.keys(zip.files),next=re=>{let m=0;for(const f of files){const x=f.match(re);if(x)m=Math.max(m,+x[1])}return m+1};
+  const sn=next(/^xl\/worksheets\/sheet(\d+)\.xml$/),np='xl/worksheets/sheet'+sn+'.xml';
+  const relP=p=>p.replace(/([^/]+)$/,'_rels/$1.rels');
+  let x=await zip.file(src).async('string');
+  /* no comments/printer settings on the copy (their parts can't be shared); keep the logo and the email link */
+  x=x.replace(/\s+xr:uid="[^"]*"/g,'').replace(/<legacyDrawing[^>]*\/>/,'').replace(/(<pageSetup[^>]*?)\s+r:id="[^"]*"/,'$1').replace(/\s+tabSelected="1"/,'');
+  zip.file(np,x);
+  const ct=parseX(await zip.file('[Content_Types].xml').async('string')),CT='http://schemas.openxmlformats.org/package/2006/content-types';
+  const over=(part,type)=>{const o=ct.createElementNS(CT,'Override');o.setAttribute('PartName','/'+part);o.setAttribute('ContentType',type);ct.documentElement.appendChild(o)};
+  over(np,'application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml');
+  const sr=zip.file(relP(src));
+  if(sr){const rd=parseX(await sr.async('string'));
+    for(const r of [...rd.documentElement.children]){const t=r.getAttribute('Type')||'';
+      if(/\/hyperlink$/.test(t))continue;
+      if(/\/drawing$/.test(t)){
+        const dp=new URL(r.getAttribute('Target'),'http://x/'+src).pathname.slice(1),dn=next(/^xl\/drawings\/drawing(\d+)\.xml$/),ndp='xl/drawings/drawing'+dn+'.xml';
+        zip.file(ndp,await zip.file(dp).async('string'));const dr=zip.file(relP(dp));if(dr)zip.file(relP(ndp),await dr.async('string'));
+        over(ndp,'application/vnd.openxmlformats-officedocument.drawing+xml');r.setAttribute('Target','../drawings/drawing'+dn+'.xml');continue}
+      r.remove()}
+    zip.file(relP(np),serX(rd))}
+  zip.file('[Content_Types].xml',serX(ct));
+  /* workbook: the new sheet right after the stage; sheet-scoped names and the view shift along */
+  const wb=parseX(await zip.file('xl/workbook.xml').async('string')),rp='xl/_rels/workbook.xml.rels',rl=parseX(await zip.file(rp).async('string'));
+  const ids=[...rl.documentElement.children].map(r=>+(r.getAttribute('Id').match(/\d+/)||[0])[0]),rid='rId'+(Math.max(0,...ids)+1);
+  const rel=rl.createElementNS(rl.documentElement.namespaceURI,'Relationship');rel.setAttribute('Id',rid);
+  rel.setAttribute('Type','http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet');rel.setAttribute('Target','worksheets/sheet'+sn+'.xml');
+  rl.documentElement.appendChild(rel);zip.file(rp,serX(rl));
+  const shs=[...wb.getElementsByTagNameNS(NS,'sheet')],ai=shs.findIndex(e=>e.getAttribute('name')===after),idx=ai<0?shs.length:ai+1;
+  const ne=wb.createElementNS(NS,'sheet');ne.setAttribute('name',name);ne.setAttribute('sheetId',String(Math.max(...shs.map(e=>+e.getAttribute('sheetId')))+1));
+  ne.setAttributeNS(RNS,'r:id',rid);
+  const parent=shs[0].parentNode;parent.insertBefore(ne,idx<shs.length?shs[idx]:null);
+  for(const d of wb.getElementsByTagNameNS(NS,'definedName')){const l=d.getAttribute('localSheetId');if(l!=null&&+l>=idx)d.setAttribute('localSheetId',String(+l+1))}
+  for(const v of wb.getElementsByTagNameNS(NS,'workbookView'))for(const a of ['activeTab','firstSheet']){const l=v.getAttribute(a);if(l!=null&&+l>=idx)v.setAttribute(a,String(+l+1))}
+  zip.file('xl/workbook.xml',serX(wb));
+  b.paths[name]=np;
+}
+
 /* ---------- saving ---------- */
 function edits(withPaste=true){
   const out={};
@@ -771,6 +858,7 @@ function promoteShared(sd,master,f){
 async function apply(bytes,ed){
   const b=await loadBook(bytes,cur.name,null,0);   /* fresh read: paths + check it's still a notes workbook */
   const zip=b.zip,skipped=[];
+  for(const sh of Object.keys(ed)){const m=sh.match(/^Stage (\d+) Incident$/);if(m&&!b.paths[sh])await addIncidentSheet(b,sh,'Stage '+m[1])}
   for(const [sh,cells] of Object.entries(ed)){
     const p=b.paths[sh];if(!p)throw new Error('sheet "'+sh+'" not found');
     const doc=parseX(await zip.file(p).async('string'));skipped.push(...setCells(doc,cells).map(r=>sh+' '+r));
@@ -805,7 +893,7 @@ async function save(toFile,quiet=false){
     else download(out,cur.name);
     const f=cur.handle?await cur.handle.getFile():null;
     const nb=await loadBook(out.buffer,cur.name,cur.handle,f?f.lastModified:0);
-    const i=books.indexOf(cur);books[i]=nb;cur=nb;await sheet(cur,'Stage '+stage);
+    const i=books.indexOf(cur);books[i]=nb;cur=nb;await sheet(cur,'Stage '+stage);await sheet(cur,irName(stage));
     lastOut=new File([out],cur.name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     const t=new Date(),hm=String(t.getHours()).padStart(2,'0')+':'+String(t.getMinutes()).padStart(2,'0');
     const tail=esc(note)+(skipped.length?` <span class="warn">Not written (shared formula in the sheet): ${esc(skipped.join(', '))}</span>`:'');
@@ -817,7 +905,7 @@ async function save(toFile,quiet=false){
       $('dockMsg').innerHTML=`<span class="okc">Saved into ${esc(cur.name)} at ${hm}.</span> `+(dirty().length?$('dockMsg').innerHTML:'')+tail;
     }else{
       localStorage.removeItem(draftKey());localStorage.removeItem('snbl:'+draftKey());
-      const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);renderForm();
+      const keep=stage;renderWells();await renderStages();stage=keep;await sheet(cur,'Stage '+keep);await sheet(cur,irName(keep));renderForm();
       for(const el of $('stages').children)el.classList.toggle('on',+el.dataset.n===keep);
       $('shareBtn').hidden=false;
       $('dockMsg').innerHTML=`<span class="okc">Stage ${keep} saved ${toFile?'into '+esc(cur.name):'– copy downloaded as '+esc(cur.name)} at ${hm}.</span>`+tail;
@@ -893,13 +981,18 @@ $('shareBtn').onclick=async()=>{
 };
 
 /* ---------- drawers ---------- */
-function closeDrawers(){$('acid').classList.remove('open');$('blaster').classList.remove('open')}
+function closeDrawers(){for(const d of document.querySelectorAll('.drawer'))d.classList.remove('open')}
 $('acidBtn').onclick=()=>{const o=$('acid').classList.contains('open');closeDrawers();if(!o){$('acid').classList.add('open');calcAcid()}};
 $('blBtn').onclick=()=>{const o=$('blaster').classList.contains('open');closeDrawers();if(!o){renderBlaster();$('blaster').classList.add('open')}};
 for(const b of document.querySelectorAll('[data-close]'))b.onclick=closeDrawers;
 addEventListener('keydown',e=>{if(e.key==='Escape')closeDrawers()});
 addEventListener('beforeunload',e=>{if(cur&&stage&&dirty().length){saveDraft()}});
 
+document.head.insertAdjacentHTML('beforeend','<style>#irBody .calc input.w{width:230px}#irBody .calc input[type=date]{width:160px}#irBody .irt td:first-child{width:1%;white-space:nowrap}</style>');
+$('blBtn').insertAdjacentHTML('afterend',' <button id="irBtn">Incident report</button>');
+document.body.insertAdjacentHTML('beforeend','<aside class="drawer" id="incident" aria-label="Incident report"><h2>Incident report <button class="small" data-close="incident">Close ✕</button></h2><div id="irBody"></div></aside>');
+$('irBtn').onclick=()=>{const o=$('incident').classList.contains('open');closeDrawers();if(!o)$('incident').classList.add('open')};
+document.querySelector('[data-close="incident"]').onclick=closeDrawers;
 renderWells();renderRecent();
 /* For the shared pad: pick a well's workbook, show a stage, lock it, and put the other unit's entries in. */
 function selectBook(b){cur=b;stage=null;renderForm()}
