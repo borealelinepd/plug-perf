@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shared pad (preview)</title>
+<link rel="icon" href="icon-192.png">
+<script src="lab.js?v=35"></script>
+<style>html:not(.bn-preview) body[data-preview-only]>*:not(main.np){display:none!important}</style>
+<style>
+/* Same look as the main app: white, black, signal red, one grey. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#1a1a1a);--red:#e4002b;
+  --work:light-dark(#fff27a,#5a5200);--hand:light-dark(#ffb347,#7a4300);--ok:#0a7a2f;--org:light-dark(#ffe2a8,#4a3500)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Archivo,system-ui,sans-serif}
+header{border-top:8px solid var(--red);padding:14px max(3vw,14px) 8px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+h1{font:800 26px/1.1 system-ui;margin:0}
+.tag{display:inline-block;background:var(--red);color:#fff;font:700 12px system-ui;padding:2px 8px;vertical-align:middle;margin-left:8px;letter-spacing:.04em}
+.banner{background:var(--soft);border-left:6px solid var(--red);padding:8px max(3vw,14px);font-size:14px}
+main{padding:0 max(3vw,14px) 200px;max-width:1200px}
+h2{font:800 20px/1.2 system-ui;margin:22px 0 8px;border-top:2px solid var(--ink);padding-top:10px;display:flex;gap:8px;align-items:center}
+h3{font:700 16px system-ui;margin:16px 0 6px;display:flex;gap:8px;align-items:center}
+button{font:600 15px system-ui;min-height:44px;padding:0 14px;border:2px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;border-radius:0}
+button.pri{background:var(--red);border-color:var(--red);color:#fff}
+button.small{min-height:32px;padding:0 8px;font-size:13px;border-width:1px}
+input,textarea{font:16px system-ui;color:var(--ink);background:var(--bg);border:1px solid var(--mut);min-height:44px;padding:4px 8px;border-radius:0}
+input[type=time]{width:130px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.mut{color:var(--mut)}.small{font-size:13px}.warn{color:var(--red);font-weight:600}
+.card{max-width:520px}.card label{display:block;font-weight:600;margin:10px 0 2px}.card input{width:100%}
+[hidden]{display:none!important}
+.padbtn{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;min-height:56px;margin:0 8px 8px 0;text-align:left}
+.padbtn small{font-weight:400;color:var(--mut)}
+.sw{width:14px;height:14px;border:1px solid #0006;display:inline-block;flex:none}
+.stages{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:6px}
+.st{border:1px solid var(--mut);padding:4px;text-align:center;font-weight:700;min-height:52px;font-size:16px;line-height:1.1}
+.st small{display:block;font-weight:400;font-size:11px;color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.st.work,.pill.work{background:var(--work);color:#111}.st.work small{color:#333}
+.st.hand,.pill.hand{background:var(--hand);color:#111}.st.hand small{color:#333}
+.st.done,.pill.done{background:var(--ok);color:#fff;border-color:var(--ok)}.st.done small{color:#fff}
+.st.on{outline:3px solid var(--red);outline-offset:1px}
+.pill{padding:3px 10px}
+.legend{display:flex;flex-wrap:wrap;gap:12px;font-size:13px;margin:6px 0}.legend span{display:inline-flex;gap:4px;align-items:center}
+table.f{border-collapse:collapse;width:100%;max-width:760px}
+table.f td{border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:middle}
+td.lbl{font-weight:600}
+.tv{font:700 18px ui-monospace,monospace}
+.now{margin-left:4px}
+.log{font-size:14px;color:var(--mut);padding-left:18px}
+@media(max-width:600px){h1{font-size:21px}.stages{grid-template-columns:repeat(auto-fill,minmax(54px,1fr))}td.lbl{font-size:14px}}
+/* ---- full stage form, acid calculator and blasters log (from the stage notes try-out) ---- */
+
+input.e,select.e,textarea.e{background:var(--org)}          /* orange boxes, like the sheet */
+input.chg,textarea.chg,select.chg{outline:2px solid var(--red);outline-offset:-2px}
+input[readonly]{background:var(--soft);border-color:var(--line)}
+input[type=time]{width:120px}input.n{width:90px}input.w{width:220px}
+table.f{border-collapse:collapse;width:100%;max-width:1100px}
+table.f td,table.f th{border-bottom:1px solid var(--line);padding:5px 6px;text-align:left;vertical-align:middle}
+table.f th{font-size:13px;color:var(--mut);font-weight:600}
+td.lbl{font-weight:600;width:300px}
+table.f td:nth-child(2){white-space:nowrap}
+.now{min-height:32px;padding:0 8px;font-size:13px;border-width:1px;margin-left:4px}
+.x{display:inline-flex;gap:4px;align-items:center;margin-right:12px;white-space:nowrap}
+.x span{color:var(--mut);font-size:14px}
+.link{font-size:12px;color:var(--mut);display:block}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:4px 24px;max-width:1100px}
+.fld{display:flex;gap:8px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.fld label{flex:0 0 190px;font-weight:600;font-size:15px}
+.dock{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:3px solid var(--ink);padding:8px max(3vw,14px);display:flex;gap:8px;flex-wrap:wrap;align-items:center;z-index:7}
+.dock .msg{flex:1 1 200px;font-size:14px}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(560px,100vw);background:var(--bg);border-left:3px solid var(--ink);box-shadow:-8px 0 30px #0004;overflow:auto;padding:14px 16px 90px;transform:translateX(105%);transition:transform .18s;z-index:6}
+.drawer.open{transform:none}
+.drawer h2{margin-top:0;border:0;padding:0;display:flex;justify-content:space-between;align-items:center}
+.calc td{padding:3px 6px;border-bottom:1px solid var(--line)}
+.calc td:first-child{width:62%}
+.calc .out{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.calc .big{font-size:22px;color:var(--red)}
+.calc input{width:110px}
+.bl{font-size:12px;border-collapse:collapse}
+.bl td,.bl th{border:1px solid var(--line);padding:2px 4px;white-space:nowrap}
+.bl th{background:var(--soft)}
+.bl tr.zero{color:var(--mut)}
+#empty{max-width:70ch}
+textarea{width:100%;max-width:1100px;min-height:110px}
+
+#form>h2:first-child{display:none}
+#form[hidden]{display:none}
+body.dockon main{padding-bottom:180px}
+/* tabs, explosives, dashboard */
+.tabb{border-width:1px}.tabb.on{background:var(--ink);color:var(--bg)}
+body.notstages .dock,body.notstages .drawer{display:none}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 0}
+.tile{border:2px solid var(--ink);padding:8px 10px}.tile b{display:block;font:800 30px/1.1 system-ui}.tile span{font-size:13px;color:var(--mut)}
+.bar{height:12px;background:var(--soft);border:1px solid var(--line)}.bar i{display:block;height:100%;background:var(--ok)}
+.bar.sm{display:inline-block;width:90px;height:10px;vertical-align:middle}
+table.dash th,table.inv th{font-size:13px;color:var(--mut);text-align:left}.r{text-align:right!important;font-variant-numeric:tabular-nums}
+tr.shortrow td{background:light-dark(#ffe5e9,#3a0d15)}
+table.inv input,table.inv select{min-height:36px;font-size:14px}
+.okc{color:var(--ok);font-weight:600}
+.dragtile{display:inline-flex;align-items:center;gap:4px;border:2px dashed var(--ink);padding:6px 10px;cursor:grab;font-size:14px;user-select:none;background:var(--soft)}
+input[data-k=time],input.t24{width:76px;font-variant-numeric:tabular-nums}
+.pick{min-height:32px;padding:0 6px;font-size:13px;border-width:1px;margin-left:2px}
+details.fold>summary{cursor:pointer;margin:16px 0 6px;list-style-position:outside}details.fold>summary h3{margin:0}
+tr.tot td{border-top:2px solid var(--ink)}
+input.carried::placeholder{color:var(--ink);opacity:.85;font-style:italic}
+.ask{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50}.askbox{background:var(--bg);border:3px solid var(--ink);padding:16px;width:min(460px,92vw)}.askbox p{margin:0 0 10px;font-weight:600}
+</style>
+</head><body data-preview-only>
+<header><h1>Shared pad <span class="tag">PREVIEW</span></h1><span class="small" id="who"></span></header>
+<div class="banner" id="modeTag"></div>
+<main>
+
+<section id="scrSign" class="card" hidden>
+  <h2>Sign in</h2>
+  <label for="email">Work email</label><input id="email" type="email" autocomplete="username" placeholder="your email">
+  <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
+  <div class="row"><button class="pri" id="signBtn">Sign in</button><button id="makeBtn">Create account</button><button class="small" id="forgotBtn">Forgot password</button></div>
+  <p id="signMsg"></p>
+  <div id="fbBox" hidden>
+    <h3>Connect to Firebase (once on this computer)</h3>
+    <p class="small mut">Firebase console › Project settings (gear) › General › Your apps › the web app › Config. Copy everything from <b>{</b> to <b>}</b> and paste it here. It is kept in this browser only, not in the app's files.</p>
+    <textarea id="fbTxt" rows="6" style="width:100%" placeholder="{ apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, … }"></textarea>
+    <div class="row"><button class="pri small" id="fbSave">Connect</button><button class="small" id="fbClear" hidden>Disconnect this computer</button></div>
+  </div>
+  <div id="localBox" hidden>
+    <h3>Test allowed list (test version only)</h3>
+    <p class="small mut">In the real thing this comes from Airtable Employees, copied every hour. Here you can edit it: one "email, role" a line. A role with "Manager" in it gets the view-only screen.</p>
+    <textarea id="allowedTxt" rows="5" style="width:100%"></textarea>
+    <div class="row"><button class="small" id="allowedSave">Save list</button><button class="small" id="clearAll">Delete all test data</button></div>
+  </div>
+</section>
+
+<section id="scrPads" hidden>
+  <div class="row" id="unitRow"><label for="unit"><b>Your unit</b></label><input id="unit" list="units" placeholder="e.g. Unit 12" style="width:160px"><datalist id="units"></datalist><span class="small mut">kept on this computer</span></div>
+  <h2>Pads</h2>
+  <div id="padList"></div>
+  <div id="newPadBox">
+    <h2>New pad</h2>
+    <p class="small mut">Pick every well's notes workbook (filled by the main app). The pad takes each stage's plug and perf depths from Data Entry. Only one unit needs to do this; the other opens the pad from the list.</p>
+    <div class="row"><button class="pri" id="wbBtn">Pick notes workbooks…</button><input type="file" id="wbFile" accept=".xlsx" multiple hidden><button id="testPad">Make a test pad (made-up depths)</button></div>
+    <p id="newMsg"></p>
+  </div>
+</section>
+
+<section id="scrPad" hidden>
+  <div class="row"><button class="small" id="backBtn">← Pads</button></div>
+  <h2 id="padName" style="border:0;margin-top:4px;padding:0"></h2>
+  <div class="small" id="padSub"></div>
+  <div class="row" id="tabs"><button class="tabb" data-tab="stages">Stages</button><button class="tabb" data-tab="inv">Explosives</button><button class="tabb" data-tab="dash">Dashboard</button></div>
+  <div id="stageArea">
+  <div class="legend"><span><i class="sw"></i>Free</span><span><i class="sw" style="background:var(--work)"></i>Unit working</span><span><i class="sw" style="background:var(--hand)"></i>Handed off</span><span><i class="sw" style="background:var(--ok)"></i>Done</span></div>
+  <div id="wellsBox"></div>
+  <div id="stageBox" hidden></div>
+  <div id="bookBar" class="banner" hidden style="margin-top:14px">
+    <p id="bookMsg" style="margin:0 0 6px"></p>
+    <div class="row"><button id="openBtn">Open my notes workbook…</button><input type="file" id="openFile" accept=".xlsx" multiple hidden><span class="small mut" id="openMsg"></span></div>
+    <div id="recent" class="row"></div>
+  </div>
+  <div id="form" hidden></div>
+  </div>
+  <div id="invArea" hidden></div>
+  <div id="dashArea" hidden></div>
+  <div hidden><div id="wells"></div><div id="stagePick"><div id="stages"></div></div><p id="empty"></p></div>
+</section>
+
+</main>
+<script>document.getElementById('units').innerHTML=Array.from({length:14},(_,i)=>'<option value="Unit '+(i+1)+'">').join('')</script>
+<script src="firebase-config.js"></script>
+<script>/* In-page questions (a framed page may not be allowed browser pop-ups). uiAsk(text) -> true/false; uiAsk(text,true[,default]) -> typed text or null. */
+window.uiAsk=function(text,input,def){return new Promise(res=>{const d=document.createElement('div');d.className='ask';
+  d.innerHTML='<div class="askbox"><p></p>'+(input?'<input style="width:100%">':'')+'<div class="row"><button class="pri">OK</button><button>Cancel</button></div></div>';
+  d.querySelector('p').textContent=text;const i=d.querySelector('input');if(i&&def)i.value=def;document.body.appendChild(d);(i||d.querySelector('.pri')).focus();
+  const end=v=>{d.remove();res(v)};const [ok,no]=d.querySelectorAll('button');
+  ok.onclick=()=>end(i?(i.value.trim()||null):true);no.onclick=()=>end(i?null:false);d.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();ok.click()}if(e.key==='Escape')no.click()})})};
+window.uiAlert=t=>window.uiAsk(String(t)).then(()=>{});
+/* Files the page makes (saved notes, Excel exports): through the host when it offers saving (Claude artifact), else a normal download. */
+window.padDownload=async function(bytes,name){
+  let dl=null;try{dl=window.claude&&window.claude.use?await window.claude.use('downloads'):null}catch(e){}
+  if(dl){try{await dl.save({filename:name,data:new Blob([bytes])})}catch(e){if(e&&e.code!=='declined')uiAlert('Could not save '+name+': '+(e.message||e.code))}return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),8000)};
+</script>
+<script src="jszip.min.js"></script>
+<div class="dock" id="dock" hidden>
+  <button id="acidBtn">Acid calculator</button>
+  <button id="blBtn">Blasters log</button>
+  <span class="msg" id="dockMsg"></span>
+  <button id="saveFileBtn" class="pri" hidden>Save into workbook</button>
+  <button id="saveDlBtn" class="pri">Save a copy</button>
+  <span id="sendBox" class="row" style="margin:0;flex-basis:100%"></span>
+  <button id="shareBtn" hidden>Share file…</button>
+</div>
+<aside class="drawer" id="acid" aria-label="Acid calculator">
+  <h2>Acid calculator <button class="small" data-close="acid">Close ✕</button></h2>
+  <div id="acidBody"></div>
+</aside>
+<aside class="drawer" id="blaster" aria-label="Blasters log">
+  <h2>Blasters log <button class="small" data-close="blaster">Close ✕</button></h2>
+  <div id="blBody"></div>
+</aside>
+<script src="stages.js"></script>
+<script src="pad-store.js"></script>
+<script src="pad.js"></script>
+<script src="pad-inv.js"></script>
+</body></html>
