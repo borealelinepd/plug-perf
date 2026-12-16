@@ -65,7 +65,10 @@ const raw=(book,sh,ref)=>((book.cells[sh]||{})[ref])||{f:null,v:null};
 function val(book,sh,ref,depth=0){
   const c=raw(book,sh,ref);
   if(!c.f)return c.v;
-  if(depth<6){const m=c.f.match(/^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+)$/);if(m){const s2=m[1]||sh;if(book.cells[s2])return val(book,s2,m[2]+m[3],depth+1)}}
+  if(depth<(sh==='Data Entry'?200:6)){const m=c.f.match(/^(?:'?([^'!]+)'?!)?\$?([A-Z]+)\$?(\d+)$/);if(m){const s2=m[1]||sh;if(book.cells[s2])return val(book,s2,m[2]+m[3],depth+1)}}
+  /* Data Entry shots carry down: IF('Data Entry'!$D20>0,E7,"") */
+  const q=c.f.match(/^IF\((?:'Data Entry'!)?\$?D(\d+)>0,([A-Z]+\d+),""\)$/);
+  if(q&&sh==='Data Entry'&&depth<200){const d=num(val(book,sh,'D'+q[1]));return d>0?val(book,sh,q[2],depth+1):''}
   return c.v;
 }
 const txt=v=>v==null?'':String(v).trim();
@@ -172,7 +175,7 @@ function inp(sh,ref,kind,opt={}){
   const ph=linked?shown(kind,val(b,sh,ref)):'';
   const type=kind==='date'?'date':'text';   /* times: a plain hh:mm box, always 24 h */
   const carried=linked&&ph!==''&&ph!=='0'&&!TEMPLATE_TXT.has(ph);
-  const cls=['e',kind==='num'?'n':'',opt.w?'w':'',carried?'carried':''].join(' ');
+  const cls=['e',kind==='num'?'n':'',opt.w?'w':'',carried?'carried':'',opt.cls||''].join(' ');
   const list=opt.list?` list="${opt.list}"`:'';
   const im=kind==='num'?' inputmode="decimal"':kind==='time'?' inputmode="numeric" maxlength="5" autocomplete="off"':'';
   let h=`<input type="${type}" class="${cls}" data-c="${esc(sh+'!'+ref)}" data-k="${kind}" data-o="${esc(typed)}" value="${esc(typed)}" placeholder="${esc(ph)}"${list}${im} title="${esc(sh+' '+ref+(linked?' – carried over: '+c.f:''))}">`;
@@ -201,13 +204,19 @@ function renderForm(){
   if(!cur||!stage){f.innerHTML='';return}
   const b=cur,L=b.L,S='Stage '+stage,sh=L.sh,info=stageInfo(b,stage);
   const t=(r,lab,extra='')=>`<tr><td class="lbl">${esc(lab)}</td><td>${inp(S,'B'+r,'time')}</td><td>${extra}</td></tr>`;
+  /* Depths, shots and offsets live on Data Entry (this stage's rows), so a change here goes to the offset sheets,
+     the stage sheet and the Notepad columns the same as typing it on Data Entry. Offsets and shots carry down to
+     the later stages by formula until they are typed over, like the sheet. */
+  const r0=dePlugRow(L,stage),DE='Data Entry';
   const perfRows=[];
   for(let i=0;i<L.nPerf;i++){
-    const r=21+i,d=num(val(b,S,'D'+r));if(!d)continue;
-    const len=num(val(b,S,'D'+(33+sh)))||0;
-    perfRows.push(`<tr><td class="lbl">Perf ${i+1}</td><td>${inp(S,'B'+r,'time')}</td><td>${ro(fx1(d))} – ${ro(fx1(d+len))} mKB &nbsp; ${ro(txt(val(b,S,'H'+r)),120)} <span class="mut">gun</span></td></tr>`);
+    const r=21+i,dr=r0+1+i,d=num(val(b,DE,'D'+dr));
+    perfRows.push(`<tr class="gun" data-i="${i}" data-r="${dr}"${d?'':' hidden'}><td class="lbl">Gun #${i+1}</td><td>${inp(S,'B'+r,'time')}</td>
+      <td class="dep">${inp(DE,'D'+dr,'num',{de:1})}<span class="bot mut"></span></td><td>${inp(DE,'E'+dr,'text',{de:1,cls:'shots'})}</td>
+      <td class="dep">${inp(DE,'F'+dr,'num',{de:1})}</td><td class="ccl dep"></td>
+      <td><button type="button" class="small" data-rm title="Take this gun out (the guns below move up)">✕</button></td></tr>`);
   }
-  const plugD=num(val(b,S,'D18'));
+  const plugD=num(now(DE,'D'+r0));
   f.innerHTML=`
   <h2>3 · ${esc(b.well)} – Stage ${stage}</h2>
   ${datalist('dlBic',range(b,'Blaster','A',5,14))}${datalist('dlCrew',range(b,'Blaster','B',5,14))}
@@ -237,17 +246,25 @@ function renderForm(){
   </tbody></table>
 
   <h3>Plug</h3>
+  <table class="f offs"><thead><tr><th></th><th>Time set</th><th>Plug depth (mKB CE)</th><th></th><th>Offset</th><th>CCL depth</th><th></th></tr></thead><tbody>
+  <tr class="plugrow" data-r="${r0}"><td class="lbl">Set bridge plug</td><td>${inp(S,'B18','time')}</td>
+      <td class="dep">${inp(DE,'D'+r0,'num',{de:1})}</td><td></td><td class="dep">${inp(DE,'F'+r0,'num',{de:1})}</td><td class="ccl dep"></td><td></td></tr>
+  </tbody></table>
   <table class="f"><tbody>
-  <tr><td class="lbl">Set bridge plug @ ${plugD?fx1(plugD)+' mKB CE':'<span class="mut">(no plug this stage)</span>'}</td><td>${inp(S,'B18','time')}</td>
-      <td>${x('plug type',inp(S,'G18','text',{list:'dlPlug',w:1}))}${x('ball type',inp(S,'J18','text',{list:'dlBall'}))}</td></tr>
+  <tr><td class="lbl">Plug / ball</td><td></td><td>${x('plug type',inp(S,'G18','text',{list:'dlPlug',w:1}))}${x('ball type',inp(S,'J18','text',{list:'dlBall'}))}</td></tr>
   <tr><td class="lbl">Shear time</td><td>${x('seconds',inp(S,'B19','num'))}</td><td>${x('Ω igniter resistance',inp(S,'D19','num'))}${x('plug S/N',inp(S,'G19','text'))}</td></tr>
   <tr><td class="lbl">Weight loss</td><td>${x('lbs',inp(S,'B20','num'))}</td><td>${x('MPa gain on plug P/test',inp(S,'D20','num'))}${x('power charge',inp(S,'G20','text',{list:'dlPow',w:1}))}</td></tr>
   </tbody></table>
 
   <h3>Perforating</h3>
-  <table class="f"><thead><tr><th></th><th>Time fired</th><th>Interval (from Data Entry)</th></tr></thead><tbody>
-  ${perfRows.join('')||'<tr><td colspan="3" class="mut">No perfs this stage.</td></tr>'}
+  <table class="f offs"><thead><tr><th></th><th>Time fired</th><th>Perf depth (mKB)</th><th>Shots</th><th>Offset</th><th>CCL depth</th><th></th></tr></thead><tbody id="gunRows">
+  ${perfRows.join('')}
+  <tr id="noGuns"><td colspan="7" class="mut">No perfs this stage.</td></tr>
   </tbody></table>
+  <div class="row"><button type="button" class="small" id="addGun">+ Add a gun</button>
+    <button type="button" class="small" id="calcGun">Figure out perf depths…</button>
+    <button type="button" class="small" id="printOff">Print offsets…</button>
+    <span class="mut" style="font-size:13px">Depth, shots and offset go on Data Entry. Offsets and shots carry to the later stages until typed over. A row is crossed out once its time is in.</span></div>
 
   <details class="fold"><summary><h3 style="display:inline">Fluids &amp; waiting</h3> <span class="mut" id="otherSum"></span></summary>
   <div class="grid2">
@@ -272,14 +289,71 @@ function renderForm(){
   `;
   for(const el of f.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of f.querySelectorAll('[data-now]'))el.onclick=()=>{const i=el.previousElementSibling,d=new Date();i.value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');changed({target:i})};
-  wireBoxes(f);otherMins(false);
+  wireBoxes(f);otherMins(false);wireGuns(f);
   $('saveFileBtn').hidden=!b.handle;
   $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
   dockMsg();renderAcid();renderBlaster();renderSend();
 }
+/* ---------- depths, shots, offsets: CCL depth = depth − offset; crossed out once the time is in ---------- */
+const fx=(v,d)=>v==null?'':(Math.round(Math.abs(v)*10**d+1e-9)/10**d*Math.sign(v)).toFixed(d);
+const box=(c)=>document.querySelector(`#form [data-c="${CSS.escape(c)}"]`);
+function updGuns(){
+  if(!cur||!stage)return;const S='Stage '+stage,f=$('form');if(!f)return;
+  const len=num(now(S,'D'+(33+cur.L.sh)))||0;let shown=0;
+  for(const tr of f.querySelectorAll('tr.gun,tr.plugrow')){
+    const r=tr.dataset.r,d=num(now('Data Entry','D'+r)),o=num(now('Data Entry','F'+r))||0;
+    const isPlug=tr.classList.contains('plugrow'),t=isPlug?now(S,'B18'):now(S,'B'+(21+(+tr.dataset.i)));
+    const fired=num(t)!=null;
+    tr.querySelector('.ccl').textContent=d?fx1(d-o):'';
+    tr.classList.toggle('fired',fired&&!!d);
+    if(!isPlug){const eEl=box('Data Entry!E'+r),up=+r-cur.L.block;
+      if(eEl&&raw(cur,'Data Entry','E'+r).f){const c=d&&up>=6?txt(eEl.value===''&&box('Data Entry!E'+up)?box('Data Entry!E'+up).value:val(cur,'Data Entry','E'+up)):'';eEl.placeholder=c;eEl.classList.toggle('carried',!!c)}
+      const dEl=box('Data Entry!D'+r);if(d||(dEl&&dEl===document.activeElement)||tr.dataset.add)tr.hidden=false;
+      if(!tr.hidden)shown++;const bt=tr.querySelector('.bot');if(bt)bt.textContent=d&&len?' – '+fx1(d+len):''}
+  }
+  const ng=$('noGuns');if(ng)ng.hidden=shown>0;
+  const nx=f.querySelector('tr.gun[hidden]');$('addGun').disabled=!nx;
+  $('addGun').title=nx?'':'This workbook holds '+cur.L.nPerf+' guns a stage'+(cur.L.nPerf<20?' – use the 20-gun notes for more':'');
+}
+function wireGuns(f){
+  $('addGun').onclick=()=>{const tr=f.querySelector('tr.gun[hidden]');if(!tr)return;tr.dataset.add='1';tr.hidden=false;updGuns();const i=tr.querySelector('[data-c*="!D"]');if(i)i.focus()};
+  for(const b of f.querySelectorAll('[data-rm]'))b.onclick=()=>removeGun(+b.closest('tr').dataset.i);
+  $('calcGun').onclick=()=>window.OFFS&&OFFS.openCalc();
+  $('printOff').onclick=()=>window.OFFS&&OFFS.openPrint();
+  updGuns();
+}
+/* A gun added to a stage gets the shots of the gun above it when its own row carries none
+   (e.g. the stage before had fewer guns), so the notes and the explosives count stay right. */
+function fillShots(){
+  const rows=[...$('form').querySelectorAll('tr.gun')];let prev='';
+  for(const tr of rows){const r=tr.dataset.r,d=num(now('Data Entry','D'+r)),el=box('Data Entry!E'+r);if(!el)continue;
+    const up=+r-cur.L.block,eff=txt(el.value||el.placeholder||(up>=6?val(cur,'Data Entry','E'+up):''));
+    if(d&&!eff&&prev){el.value=prev;changed({target:el})}
+    if(d)prev=eff||txt(el.value)||prev}
+}
+/* Take gun i out: the depths and shots below move up one row (offsets stay with the gun position). */
+function removeGun(i){
+  const rows=[...$('form').querySelectorAll('tr.gun')],set=(el,v)=>{if(el&&el.value!==v){el.value=v;changed({target:el})}};
+  for(let k=i;k<rows.length;k++){
+    const a=rows[k].dataset.r,nx=rows[k+1];
+    for(const col of ['D','E']){const el=box('Data Entry!'+col+a);const src=nx?box('Data Entry!'+col+nx.dataset.r):null;
+      set(el,src?src.value:'')}
+  }
+  for(const tr of rows)delete tr.dataset.add;
+  updGuns();
+}
+/* the perf calculator fills this stage's gun depths (deepest first, like Data Entry) */
+function fillGuns(depths){
+  if(!cur||!stage)return 0;const rows=[...$('form').querySelectorAll('tr.gun')];let n=0;
+  rows.forEach((tr,k)=>{const el=box('Data Entry!D'+tr.dataset.r);const v=k<depths.length?String(depths[k]):'';if(el.value!==v){el.value=v;changed({target:el})}if(k<depths.length){tr.hidden=false;n++}});
+  updGuns();return n;
+}
+let fillingShots=false;
 function changed(e){
   const el=e.target;el.classList.toggle('chg',el.value!==el.dataset.o);
+  if(stage&&el.dataset.c&&/^Data Entry!D\d+$/.test(el.dataset.c)&&!fillingShots){fillingShots=true;try{fillShots()}finally{fillingShots=false}}
+  if(stage&&el.dataset.c&&(/^Data Entry![DEF]\d+$/.test(el.dataset.c)||/!B(18|2\d|3[0-2]|3[3-9]|40)$/.test(el.dataset.c)))updGuns();
   if(stage&&el.dataset.c){const ref=el.dataset.c.split('!')[1];if(ref==='B8'||ref==='B9')otherMins(true)}
   if(window.SN&&SN.onEdit)SN.onEdit(el);   /* the shared pad listens here */
   saveDraft();dockMsg();scheduleAuto();
@@ -614,13 +688,30 @@ function setCells(doc,cells){  /* same as the main app's notes.js */
     for(const x of row.children){const xc=colNum((x.getAttribute('r')||'').replace(/\d+/g,''));if(xc===cn){c=x;break}if(xc>cn){after=x;break}}
     if(!c){c=doc.createElementNS(NS,'c');c.setAttribute('r',ref);row.insertBefore(c,after)}
     const f=c.getElementsByTagNameNS(NS,'f')[0];
-    if(f&&f.getAttribute('t')==='shared'&&f.getAttribute('ref')){skipped.push(ref);continue}
+    if(f&&f.getAttribute('t')==='shared'&&f.getAttribute('ref')&&!promoteShared(sd,c,f)){skipped.push(ref);continue}
     while(c.firstChild)c.removeChild(c.firstChild);c.removeAttribute('t');
     if(v==null||v==='')continue;
     if(typeof v==='number'){const e=doc.createElementNS(NS,'v');e.textContent=String(v);c.appendChild(e)}
     else{c.setAttribute('t','inlineStr');const is=doc.createElementNS(NS,'is'),t=doc.createElementNS(NS,'t');t.setAttribute('xml:space','preserve');t.textContent=v;is.appendChild(t);c.appendChild(is)}
   }
   return skipped;
+}
+/* Typing over the first cell of a shared formula (e.g. Data Entry F19, the offsets carried down F19:F82):
+   hand the formula to the next cell of the group first, so the cells below keep theirs. */
+function shiftF(f,dr,dc){
+  return f.split(/("(?:[^"]|"")*")/).map((seg,i)=>i%2?seg:seg.replace(/(^|[^A-Za-z0-9_.])(\$?)([A-Z]{1,3})(\$?)(\d+)(?![\dA-Za-z_(])/g,
+    (m,pre,dc$,col,dr$,row)=>pre+dc$+(dc$?col:colName(colNum(col)+dc))+dr$+(dr$?row:String(+row+dr)))).join('');
+}
+function promoteShared(sd,master,f){
+  const si=f.getAttribute('si'),text=f.textContent,mref=master.getAttribute('r');if(!text)return false;
+  const mem=[...sd.getElementsByTagNameNS(NS,'f')].filter(x=>x!==f&&x.getAttribute('t')==='shared'&&x.getAttribute('si')===si);
+  if(!mem.length)return true;
+  const at=r=>{const m=r.match(/([A-Z]+)(\d+)/);return [colNum(m[1]),+m[2]]};
+  const [mc,mr]=at(mref),nf=mem[0],nref=nf.parentNode.getAttribute('r'),[nc,nr]=at(nref);
+  let c1=1e9,r1=1e9,c2=0,r2=0;for(const x of mem){const [c,r]=at(x.parentNode.getAttribute('r'));c1=Math.min(c1,c);r1=Math.min(r1,r);c2=Math.max(c2,c);r2=Math.max(r2,r)}
+  nf.textContent=shiftF(text,nr-mr,nc-mc);
+  nf.setAttribute('ref',colName(c1)+r1+(c1===c2&&r1===r2?'':':'+colName(c2)+r2));
+  return true;
 }
 async function apply(bytes,ed){
   const b=await loadBook(bytes,cur.name,null,0);   /* fresh read: paths + check it's still a notes workbook */
@@ -757,9 +848,9 @@ addEventListener('beforeunload',e=>{if(cur&&stage&&dirty().length){saveDraft()}}
 renderWells();renderRecent();
 /* For the shared pad: pick a well's workbook, show a stage, lock it, and put the other unit's entries in. */
 function selectBook(b){cur=b;stage=null;renderForm()}
-function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!/.test(el.dataset.c||''))el.disabled=ro}
+function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!K\d+$/.test(el.dataset.c||''))el.disabled=ro}
 function putValues(sh,vals){let n=0;for(const [ref,v] of Object.entries(vals)){const el=document.querySelector(`#form [data-c="${CSS.escape(sh+'!'+ref)}"]`);
   if(!el||el===document.activeElement||el.value===v)continue;el.value=v;changed({target:el});n++}return n}
-window.SN={books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
+window.SN={_:{val,raw,sheet,num,txt,fx1,esc,now,dePlugRow,stageInfo,datalist:null},fillGuns,updGuns,books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
   get sh(){return cur?cur.L.sh:0}};
 })();

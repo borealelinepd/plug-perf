@@ -82,7 +82,7 @@ ul.w{margin:6px 0;padding-left:20px}
 <header class="band">
 <h1>Build the well notes</h1>
 <p class="lede">Drop in the perf programs, casing tallies and surveys for one well or a whole pad, add the crew and guns, and save a filled-in <b>Boreal Notes</b> workbook for each well — plug &amp; perf depths, collars, markers, deviation, Blaster sheet and Notepad files done.</p>
-<p class="small" id="appVer" style="margin:0 0 8px">App version 37 · 16 Dec 2026</p>
+<p class="small" id="appVer" style="margin:0 0 8px">App version 38 · 16 Dec 2026</p>
 <p class="small" data-preview-link hidden style="margin:0 0 8px"><b>Preview (only on this computer):</b> <a href="stages.html">Stage notes →</a> · <a href="pad.html">Shared pad →</a></p>
 <div class="jobs">
 <h2 style="margin:0 0 4px">Job</h2>
@@ -569,7 +569,7 @@ const SAMPLE=`Stage\tType\tTop (mKB)\tBottom (mKB)
 $('sample').onclick=()=>{$('paste').value=SAMPLE;setGrid(textToGrid(SAMPLE),'Sample program (made-up depths)')};
 window.PP={setLayout,get PER(){return PER},get NST(){return NST},perfFrom,clearPerf,getState,setState,blankState,pdfToGrid,textToGrid,setGrid,get stages(){return stages},get shotsBy(){return shotsBy},onChange:null};
 renderStages();
-const PAGE_VER='37';
+const PAGE_VER='38';
 // every file carries the same version number; if they differ, part of the app is still the old copy
 addEventListener('load',()=>{const nv=window.NOTES_VER,el=document.getElementById('appVer');if(el&&nv&&nv!==PAGE_VER)el.innerHTML+=' — <b class="warn">part of the app is still the old version ('+nv+'); reload the page</b>'});
 if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
@@ -580,11 +580,11 @@ if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostnam
 }
 }
 </script>
-<script src="lab.js?v=37"></script>
+<script src="lab.js?v=38"></script>
 <script src="jszip.min.js"></script>
-<script src="prologue-export.js?v=37"></script>
-<script src="geometry.js?v=37"></script>
-<script src="refsheet.js?v=37"></script>
-<script src="view3d.js?v=37"></script>
-<script src="notes.js?v=37"></script>
+<script src="prologue-export.js?v=38"></script>
+<script src="geometry.js?v=38"></script>
+<script src="refsheet.js?v=38"></script>
+<script src="view3d.js?v=38"></script>
+<script src="notes.js?v=38"></script>
 </body></html>
