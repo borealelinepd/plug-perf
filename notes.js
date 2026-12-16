@@ -1,6 +1,6 @@
 /* Well notes builder: loads a well's files, reads tally + survey, keeps Blaster info,
    and writes everything into the Boreal Notes template (template.xlsx) without touching its formatting. */
-window.NOTES_VER='36';
+window.NOTES_VER='37';
 {
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -113,6 +113,55 @@ function kindOf(g){
   const d=g.flat().filter(c=>{const n=num(c);return n!=null&&n>=200&&n<=9999}).length;
   return d>=3?'perf':'none';
 }
+/* Some client workbooks are saved without their formula results (re-saved by a mail or web viewer, say), so every
+   depth worked out from the cell above reads blank. Work out plain arithmetic formulas from the sheet itself:
+   numbers, cell refs, + - * / ^, brackets and SUM/ROUND/ROUNDUP/ROUNDDOWN/MROUND/ABS/MIN/MAX. Anything else
+   (text, other sheets, IF ...) stays blank, so nothing is guessed. Shown text uses the cell's own number format. */
+function fillFormulas(ws){
+  const need=[];
+  for(const k in ws){if(k[0]==='!')continue;const c=ws[k];if(c.t==='z'){if(c.f)need.push(k);else delete ws[k]}}
+  if(!need.length)return 0;
+  const memo={},busy={},FAIL={};
+  const cell=a=>{a=a.replace(/\$/g,'');if(a in memo)return memo[a];const c=ws[a];
+    if(!c)return 0;
+    if(c.t==='z'){if(!c.f||busy[a])throw FAIL;busy[a]=1;const v=expr(c.f);busy[a]=0;return memo[a]=v}
+    if(c.t==='n')return c.v;if(c.t==='b')return c.v?1:0;
+    if(c.t==='s'&&c.v==='')return 0;throw FAIL};
+  const range=(a,b)=>{const r=XLSX.utils.decode_range(a.replace(/\$/g,'')+':'+b.replace(/\$/g,''));const out=[];
+    if((r.e.r-r.s.r+1)*(r.e.c-r.s.c+1)>5000)throw FAIL;
+    for(let R=r.s.r;R<=r.e.r;R++)for(let C=r.s.c;C<=r.e.c;C++){const k=XLSX.utils.encode_cell({r:R,c:C}),c=ws[k];if(c&&(c.t==='n'||c.t==='z'))out.push(cell(k))}
+    return out};
+  const rnd=(x,d,m)=>{const p=Math.pow(10,d),y=+(Math.abs(x)*p).toPrecision(15);return Math.sign(x)*(m==='u'?Math.ceil(y):m==='d'?Math.floor(y):Math.round(y))/p};
+  const FN={SUM:a=>a.reduce((s,x)=>s+x,0),MIN:a=>a.length?Math.min(...a):0,MAX:a=>a.length?Math.max(...a):0,ABS:a=>Math.abs(a[0]),
+    ROUND:a=>rnd(a[0],a[1]||0),ROUNDUP:a=>rnd(a[0],a[1]||0,'u'),ROUNDDOWN:a=>rnd(a[0],a[1]||0,'d'),
+    MROUND:a=>{if(!a[1])return 0;if(a[0]*a[1]<0)throw FAIL;return rnd(a[0]/a[1],0)*a[1]}};
+  function expr(f){
+    const T=f.replace(/\s+/g,'').toUpperCase().match(/\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\d+\.?\d*(?:E[+-]?\d+)?|\.\d+|[A-Z]+\(|[-+*\/^(),%]|./g)||[];
+    let i=0;const peek=()=>T[i],next=()=>T[i++];
+    const add=()=>{let v=mul();while(peek()==='+'||peek()==='-'){const o=next(),w=mul();v=o==='+'?v+w:v-w}return v};
+    const mul=()=>{let v=pow();while(peek()==='*'||peek()==='/'){const o=next(),w=pow();if(o==='/'&&!w)throw FAIL;v=o==='*'?v*w:v/w}return v};
+    const pow=()=>{let v=una();while(peek()==='^'){next();v=Math.pow(v,una())}return v};
+    const una=()=>{if(peek()==='-'){next();return -una()}if(peek()==='+'){next();return una()}let v=atom();while(peek()==='%'){next();v/=100}return v};
+    const args=()=>{const a=[];if(peek()===')'){next();return a}
+      for(;;){const t=peek();if(t&&/^\$?[A-Z]{1,3}\$?\d+:/.test(t)){next();const [p,q]=t.split(':');a.push(...range(p,q))}else a.push(add());
+        const s=next();if(s===')')return a;if(s!==',')throw FAIL}};
+    const atom=()=>{const t=next();if(t==null)throw FAIL;
+      if(t==='('){const v=add();if(next()!==')')throw FAIL;return v}
+      if(/^[A-Z]+\($/.test(t)){const g=FN[t.slice(0,-1)];if(!g)throw FAIL;return g(args())}
+      if(/^\$?[A-Z]{1,3}\$?\d+$/.test(t))return cell(t);
+      if(/^[\d.]/.test(t))return parseFloat(t);
+      throw FAIL};
+    const v=add();if(i!==T.length||!isFinite(v))throw FAIL;return v}
+  const got={},bad=[];
+  for(const k of need){try{got[k]=cell(k)}catch(e){if(e!==FAIL)throw e;bad.push(k)}}
+  bad.forEach(k=>delete ws[k]);   /* only after every cell is tried, so a cell that leans on a failed one fails too */
+  let n=0;
+  for(const k in got){const c=ws[k],v=+got[k].toPrecision(15);c.t='n';c.v=v;
+    /* Excel rounds the shown decimal half away from zero (8185.95 as 0.0 shows 8186.0); SSF alone would show 8185.9 */
+    const z=c.z||'General',dp=/\.([0#?]+)/.exec(String(z).split(';')[0].replace(/"[^"]*"|\\./g,'')),sv=dp&&!/%|E\+/i.test(z)?rnd(v,dp[1].length):v;
+    try{c.w=XLSX.SSF.format(z,sv)}catch(e){c.w=String(v)}n++}
+  return n;
+}
 async function readAny(f){
   const ext=f.name.split('.').pop().toLowerCase();
   if(ext==='pdf'){
@@ -124,15 +173,15 @@ async function readAny(f){
     return [{name:'PDF',grid:r.g,note:r.blocks?` — read ${r.blocks} stage tables`:''}];
   }
   if(typeof XLSX!=='undefined'){
-    const wb=ext==='csv'||ext==='txt'?XLSX.read(await f.text(),{type:'string'}):XLSX.read(await f.arrayBuffer(),{type:'array'});
+    const wb=ext==='csv'||ext==='txt'?XLSX.read(await f.text(),{type:'string'}):XLSX.read(await f.arrayBuffer(),{type:'array',cellFormula:true,cellNF:true,sheetStubs:true});
     return wb.SheetNames.map(n=>{
-      const ws=wb.Sheets[n],grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true}).map(r=>r.map(c=>c==null?'':String(c)));
+      const ws=wb.Sheets[n],calc=fillFormulas(ws),grid=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:true,blankrows:true}).map(r=>r.map(c=>c==null?'':String(c)));
       const shown=XLSX.utils.sheet_to_json(ws,{header:1,defval:'',raw:false,blankrows:true});   // text as Excel shows it (number formats applied)
       grid.forEach((r,i)=>{const w=shown[i];if(w)r.w=w.map(c=>c==null?'':String(c))});
       // Excel shows only the top-left value of a merged block; old values hidden inside it must not be read
       const o=ws['!ref']&&XLSX.utils.decode_range?XLSX.utils.decode_range(ws['!ref']).s:{r:0,c:0};
       for(const m of ws['!merges']||[])for(let r=m.s.r;r<=m.e.r;r++)for(let c=m.s.c;c<=m.e.c;c++){if(r===m.s.r&&c===m.s.c)continue;const row=grid[r-o.r];if(row&&c-o.c<row.length){row[c-o.c]='';if(row.w)row.w[c-o.c]=''}}
-      return {name:n,grid};
+      return {name:n,grid,note:calc?` — ${calc} formulas worked out (file was saved without their results)`:''};
     });
   }
   if(ext==='csv'||ext==='txt')return [{name:'Text',grid:PP.textToGrid(await f.text())}];
