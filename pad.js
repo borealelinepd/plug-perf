@@ -45,7 +45,7 @@ function authChange(u){
 }
 async function doSign(create){
   $('signMsg').textContent='';
-  try{await S.signIn($('email').value,$('pw').value,create);if(create&&S.mode==='firebase')$('signMsg').textContent='Account made. Check your email for the confirmation link.'}
+  try{await S.signIn($('email').value,$('pw').value,create);if(create&&S.mode==='firebase')$('signMsg').textContent='Account made. Check your email for the confirmation link.';else if(S.refresh)await S.refresh()}
   catch(e){$('signMsg').innerHTML='<span class="warn">'+esc(e.message.replace(/^Firebase: /,''))+'</span>'}
 }
 $('signBtn').onclick=()=>doSign(false);$('makeBtn').onclick=()=>doSign(true);

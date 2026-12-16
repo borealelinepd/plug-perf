@@ -3,13 +3,13 @@
 The live app looks the same to everyone. The new pages only show on a computer where the preview switch is on.
 
 ## Preview switch (per browser)
-- Turn on: open `https://borealelinepd.github.io/plug-perf/?preview=on` once. Links to **Stage notes** and **Shared pad** appear under the version line.
-- Turn off: open `https://borealelinepd.github.io/plug-perf/?preview=off`.
+- Turn on: open `https://notes.borealpd.com/?preview=on` once. Links to **Stage notes** and **Shared pad** appear under the version line.
+- Turn off: open `https://notes.borealpd.com/?preview=off`.
 - Anyone else opening `stages.html` or `pad.html` gets "Not available".
 
 ## Firebase (production)
 1. Firestore Database > **Rules**: replace everything with `firestore.rules` from this repo, **Publish**.
-2. Authentication > Sign-in method: **Email/Password** on. Authentication > Settings > Authorized domains: `borealelinepd.github.io` listed.
+2. Authentication > Sign-in method: **Email/Password** on. Authentication > Settings > Authorized domains: `notes.borealpd.com` listed.
 3. Open the Shared pad, paste the web app config into **Connect to Firebase** (Project settings > General > Your apps > Config, from `{` to `}`). Kept in that browser only, once per computer.
 
 ## Who can sign in (Airtable Employees, Timesheets base)
