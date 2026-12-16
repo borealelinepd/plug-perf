@@ -39,7 +39,7 @@ function authChange(u){
   if(!u){closePad();showScreen('scrSign');return}
   if(u.unverified){showScreen('scrSign');$('signMsg').innerHTML='Check your email ('+esc(u.email)+') and click the link to confirm it, then <button class="small" id="vBtn">I\'ve confirmed</button> <button class="small" id="rvBtn">Send again</button>';
     $('vBtn').onclick=()=>S.reload();$('rvBtn').onclick=()=>S.resendVerify();return}
-  if(!u.role){showScreen('scrSign');$('signMsg').innerHTML='<span class="warn">'+esc(u.email)+' is not on the allowed list'+(u.error?' ('+esc(u.error)+')':'')+'.</span> Ask the office to add you in Airtable Employees; the list is copied every hour.';return}
+  if(!u.role){showScreen('scrSign');$('signMsg').innerHTML='<span class="warn">'+esc(u.email)+' is not on the allowed list'+(u.error?' ('+esc(u.error)+')':'')+'.</span> In Airtable Employees, your Email must match and "Boreal Notes access" must be ticked; the list is copied about every hour.';return}
   const want=new URLSearchParams(location.hash.slice(1)).get('pad');
   if(want)openPad(want);else showPads();
 }
@@ -279,8 +279,18 @@ function testBox(){if(S.mode!=='local'&&S.mode!=='artifact')return;
 }
 
 if(window.PAD_TEST&&S.mode==='firebase'){$('makeBtn').hidden=true}
-const MODES={local:'Local stand-in: kept in this browser only. Open a second tab or window and sign in as the other unit to try two units.',
-  artifact:'LIVE TEST: every computer that opens this link shares the same pads. Test data only – not the live app.',firebase:window.PAD_TEST?'FIREBASE TEST: shared by every computer using this folder. Sign in with a user made in the Firebase console. Not the live app.':'Firebase'};
+/* Firebase settings: pasted once per computer, kept in this browser (see firebase-config.js) */
+(function fbBox(){$('fbBox').hidden=false;const connected=S.mode==='firebase';
+  $('fbTxt').hidden=$('fbSave').hidden=connected;$('fbBox').querySelector('p').hidden=connected;$('fbClear').hidden=!connected;
+  $('fbBox').querySelector('h3').textContent=connected?'Connected to Firebase ('+((window.FIREBASE||{}).projectId||'')+')':'Connect to Firebase (once on this computer)';
+  $('fbSave').onclick=()=>{const t=$('fbTxt').value,c={};
+    for(const k of ['apiKey','authDomain','projectId','storageBucket','messagingSenderId','appId','measurementId']){const m=t.match(new RegExp(k+'\\s*["\']?\\s*:\\s*["\']([^"\']+)["\']'));if(m)c[k]=m[1]}
+    if(!c.apiKey||!c.projectId||!c.appId){$('signMsg').innerHTML='<span class="warn">That doesn\'t look like the Firebase config (need apiKey, projectId and appId).</span>';return}
+    localStorage.setItem('bn.firebase',JSON.stringify(c));location.reload()};
+  $('fbClear').onclick=async()=>{if(await uiAsk('Disconnect this computer from Firebase? (Nothing is deleted from Firebase.)')){try{await S.signOut()}catch(e){}localStorage.removeItem('bn.firebase');location.reload()}};
+})();
+const MODES={local:'Not connected to Firebase yet: this is a practice copy kept in this browser only. Connect below to use it for real.',
+  artifact:'LIVE TEST: every computer that opens this link shares the same pads. Test data only – not the live app.',firebase:window.PAD_TEST?'FIREBASE TEST: shared by every computer using this folder. Sign in with a user made in the Firebase console. Not the live app.':'Live: shared through Firebase. Only people ticked "Boreal Notes access" in Airtable Employees can sign in.'};
 $('modeTag').textContent='Connecting…';
 S.init().then(()=>{$('modeTag').textContent=MODES[S.mode]||S.mode;testBox();S.onAuth(authChange)}).catch(e=>{$('signMsg').innerHTML='<span class="warn">'+esc(e.message)+'</span>'});
 })();

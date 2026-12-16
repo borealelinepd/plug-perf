@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Shared pad (TEST BUILD)</title>
+<title>Shared pad (preview)</title>
 <link rel="icon" href="icon-192.png">
+<script src="lab.js?v=35"></script>
+<style>html:not(.bn-preview) body[data-preview-only]>*:not(main.np){display:none!important}</style>
 <style>
 /* Same look as the main app: white, black, signal red, one grey. */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mut:light-dark(#666,#9a9a9a);--line:light-dark(#ddd,#2c2c2c);--soft:light-dark(#f4f4f4,#1a1a1a);--red:#e4002b;
@@ -100,17 +102,23 @@ tr.tot td{border-top:2px solid var(--ink)}
 input.carried::placeholder{color:var(--ink);opacity:.85;font-style:italic}
 .ask{position:fixed;inset:0;background:#0007;display:flex;align-items:center;justify-content:center;z-index:50}.askbox{background:var(--bg);border:3px solid var(--ink);padding:16px;width:min(460px,92vw)}.askbox p{margin:0 0 10px;font-weight:600}
 </style>
-</head><body>
-<header><h1>Shared pad <span class="tag">TEST BUILD – NOT THE LIVE APP</span></h1><span class="small" id="who"></span></header>
+</head><body data-preview-only>
+<header><h1>Shared pad <span class="tag">PREVIEW</span></h1><span class="small" id="who"></span></header>
 <div class="banner" id="modeTag"></div>
 <main>
 
 <section id="scrSign" class="card" hidden>
   <h2>Sign in</h2>
-  <label for="email">Work email</label><input id="email" type="email" autocomplete="username" placeholder="name@bonnettsenergy.com">
+  <label for="email">Work email</label><input id="email" type="email" autocomplete="username" placeholder="your email">
   <label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
   <div class="row"><button class="pri" id="signBtn">Sign in</button><button id="makeBtn">Create account</button><button class="small" id="forgotBtn">Forgot password</button></div>
   <p id="signMsg"></p>
+  <div id="fbBox" hidden>
+    <h3>Connect to Firebase (once on this computer)</h3>
+    <p class="small mut">Firebase console › Project settings (gear) › General › Your apps › the web app › Config. Copy everything from <b>{</b> to <b>}</b> and paste it here. It is kept in this browser only, not in the app's files.</p>
+    <textarea id="fbTxt" rows="6" style="width:100%" placeholder="{ apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, projectId: &quot;…&quot;, … }"></textarea>
+    <div class="row"><button class="pri small" id="fbSave">Connect</button><button class="small" id="fbClear" hidden>Disconnect this computer</button></div>
+  </div>
   <div id="localBox" hidden>
     <h3>Test allowed list (test version only)</h3>
     <p class="small mut">In the real thing this comes from Airtable Employees, copied every hour. Here you can edit it: one "email, role" a line. A role with "Manager" in it gets the view-only screen.</p>
@@ -187,7 +195,6 @@ window.padDownload=async function(bytes,name){
   <div id="blBody"></div>
 </aside>
 <script src="stages.js"></script>
-<script src="example-pads.js"></script><!-- test folder only: the two example pads -->
 <script src="pad-store.js"></script>
 <script src="pad.js"></script>
 <script src="pad-inv.js"></script>

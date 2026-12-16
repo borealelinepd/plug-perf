@@ -1,4 +1,4 @@
-/* Shared pad – copy the allowed list from Airtable Employees into Firestore (config/allowed), hourly.
+/* Boreal Notes shared pad – copy the allowed list from Airtable Employees into Firestore (config/allowed), hourly.
    Writes only when the list changed, so it costs almost nothing against the Firestore free limits.
 
    Setup (script.google.com, signed in as a Google account that is an Owner/Editor of the Firebase project):
@@ -6,14 +6,15 @@
       ["https://www.googleapis.com/auth/datastore","https://www.googleapis.com/auth/script.external_request",
        "https://www.googleapis.com/auth/script.scriptapp"]
    2. Project Settings > Script properties: AIRTABLE_TOKEN (personal access token, scope data.records:read on the
-      Employees base), AIRTABLE_BASE (app…), FIREBASE_PROJECT (the Firebase project id).
+      Timesheets base), AIRTABLE_BASE (appiiLVuqWgtd2l6E = Timesheets), FIREBASE_PROJECT (the Firebase project id).
    3. Check the field names below match the Employees table, run syncAllowed once (approve access), then run
       installHourly once. */
 const TABLE = 'Employees';
 const EMAIL_FIELD = 'Email';
-const ROLE_FIELD = 'Role';          // e.g. Operator, Supervisor, Manager. Anything with "Manager" in it = view-only.
-const ACTIVE_FIELD = '';            // optional checkbox/status field; leave '' to take everyone with a company email
-const DOMAIN = '@bonnettsenergy.com';
+const ROLE_FIELD = 'Position';              // anything with "Manager" in it = view-only
+const ACCESS_FIELD = 'Boreal Notes access'; // only ticked people get in
+const ACTIVE_FIELD = 'Active';              // unticked Active = no access, even if Boreal Notes access is ticked
+const DOMAIN = '';                          // '' = any email domain
 
 function syncAllowed() {
   const p = PropertiesService.getScriptProperties();
@@ -23,13 +24,15 @@ function syncAllowed() {
   do {
     const url = 'https://api.airtable.com/v0/' + base + '/' + encodeURIComponent(TABLE) + '?pageSize=100' +
       '&fields[]=' + encodeURIComponent(EMAIL_FIELD) + '&fields[]=' + encodeURIComponent(ROLE_FIELD) +
+      '&fields[]=' + encodeURIComponent(ACCESS_FIELD) +
       (ACTIVE_FIELD ? '&fields[]=' + encodeURIComponent(ACTIVE_FIELD) : '') + (offset ? '&offset=' + offset : '');
     const r = JSON.parse(UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + token } }).getContentText());
     for (const rec of r.records) {
       const f = rec.fields, e = String(f[EMAIL_FIELD] || '').trim().toLowerCase();
-      if (!e.endsWith(DOMAIN)) continue;
+      if (!e.includes('@') || (DOMAIN && !e.endsWith(DOMAIN))) continue;
+      if (!f[ACCESS_FIELD]) continue;
       if (ACTIVE_FIELD && !f[ACTIVE_FIELD]) continue;
-      const role = Array.isArray(f[ROLE_FIELD]) ? f[ROLE_FIELD].join(', ') : String(f[ROLE_FIELD] || 'Operator');
+      const role = (Array.isArray(f[ROLE_FIELD]) ? f[ROLE_FIELD].join(', ') : String(f[ROLE_FIELD] || '')).trim() || 'Crew';
       emails[e] = role;
     }
     offset = r.offset || '';

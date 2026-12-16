@@ -19,7 +19,7 @@ for(const k of ['localStorage','sessionStorage']){let ok=false;try{const st=wind
     const px=new Proxy(st,{ownKeys:()=>[...m.keys()],getOwnPropertyDescriptor:(t,x)=>m.has(x)?{value:m.get(x),enumerable:true,configurable:true}:Object.getOwnPropertyDescriptor(t,x),get:(t,x)=>x in t?t[x]:m.get(x)});
     try{Object.defineProperty(window,k,{value:px,configurable:true})}catch(e){}}}
 const FLUSH_MS=20000, MANAGER_POLL_MS=120000;
-const domainOk=e=>new RegExp('@'+(window.PAD_DOMAIN||'').replace(/\./g,'\\.')+'$','i').test(e||'');
+const domainOk=e=>!window.PAD_DOMAIN||new RegExp('@'+(window.PAD_DOMAIN||'').replace(/\./g,'\\.')+'$','i').test(e||'');
 function setPath(o,path,v){const k=path.split('.');let x=o;for(let i=0;i<k.length-1;i++){if(x[k[i]]==null||typeof x[k[i]]!=='object')x[k[i]]={};x=x[k[i]]}if(v===undefined)delete x[k[k.length-1]];else x[k[k.length-1]]=v}
 const slug=s=>String(s||'pad').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40)||'pad';
 const roleOf=(map,email)=>map&&map[String(email||'').toLowerCase()]||null;
