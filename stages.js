@@ -221,7 +221,7 @@ function renderForm(){
   <h2>3 · ${esc(b.well)} – Stage ${stage}</h2>
   ${datalist('dlBic',range(b,'Blaster','A',5,14))}${datalist('dlCrew',range(b,'Blaster','B',5,14))}
   ${datalist('dlWit',range(b,'Blaster','F',2,14))}${datalist('dlPlug',[...range(b,'Data Entry','K',22,30),...((window.SN&&SN.extraLists&&SN.extraLists.plug)||[])])}
-  ${datalist('dlBall',range(b,'Data Entry','K',31,34))}${datalist('dlPow',[...range(b,'Blaster','A',16,23),...((window.SN&&SN.extraLists&&SN.extraLists.pow)||[])])}
+  ${datalist('dlBall',range(b,'Data Entry','K',31,34))}${datalist('dlPow',powList(b).map(x=>x.name))}
   <datalist id="dlYes"><option value="YES"></datalist>
   <div class="grid2">
     <div class="fld"><label>Date</label>${inp(S,'C5','date')}</div>
@@ -253,7 +253,7 @@ function renderForm(){
   <table class="f"><tbody>
   <tr><td class="lbl">Plug / ball</td><td></td><td>${x('plug type',inp(S,'G18','text',{list:'dlPlug',w:1}))}${x('ball type',inp(S,'J18','text',{list:'dlBall'}))}</td></tr>
   <tr><td class="lbl">Shear time</td><td>${x('seconds',inp(S,'B19','num'))}</td><td>${x('Ω igniter resistance',inp(S,'D19','num'))}${x('plug S/N',inp(S,'G19','text'))}</td></tr>
-  <tr><td class="lbl">Weight loss</td><td>${x('lbs',inp(S,'B20','num'))}</td><td>${x('MPa gain on plug P/test',inp(S,'D20','num'))}${x('power charge',inp(S,'G20','text',{list:'dlPow',w:1}))}</td></tr>
+  <tr><td class="lbl">Weight loss</td><td>${x('lbs',inp(S,'B20','num'))}</td><td>${x('MPa gain on plug P/test',inp(S,'D20','num'))}${x('power charge',inp(S,'G20','text',{list:'dlPow',w:1}))}<div id="powNew" class="row" hidden style="margin:4px 0"></div></td></tr>
   </tbody></table>
 
   <h3>Perforating</h3>
@@ -289,11 +289,46 @@ function renderForm(){
   `;
   for(const el of f.querySelectorAll('[data-c]'))el.addEventListener('input',changed);
   for(const el of f.querySelectorAll('[data-now]'))el.onclick=()=>{const i=el.previousElementSibling,d=new Date();i.value=String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');changed({target:i})};
-  wireBoxes(f);otherMins(false);wireGuns(f);
+  wireBoxes(f);otherMins(false);wireGuns(f);wirePow();
   $('saveFileBtn').hidden=!b.handle;
   $('saveFileBtn').textContent='Stage complete – save';$('saveDlBtn').textContent=b.handle?'Save a copy instead':'Stage complete – save a copy';
   $('saveDlBtn').className=b.handle?'':'pri';
   dockMsg();renderAcid();renderBlaster();renderSend();
+}
+/* ---------- power charges: the Blaster sheet's list, the Explosive inventory 2.6 list, the pad's inventory,
+   and any added on this computer. A new one can be added (name + kg NEQ each) so it's offered next time and,
+   on the shared pad, goes into the pad's explosives inventory. ---------- */
+const POW26=[['3 5/8 Compact',0.456],['Tru-Stage',0.489],['DB #10 slow',0.35],['DB #20 slow',0.46],['DB #10 STD',0.35],['DB #20 STD',0.46],['#7 Eliminator',0.355],['#5.5 Eliminator',0.27]];
+const pnorm=v=>String(v||'').toLowerCase().replace(/\s+/g,'');
+const myPow=()=>{try{return JSON.parse(localStorage.getItem('sn:pow')||'[]')}catch(e){return []}};
+function powList(b){
+  const o=[],add=(name,kg,from)=>{name=txt(name);if(!name||/^power charge$/i.test(name)||o.some(x=>pnorm(x.name)===pnorm(name)))return;o.push({name,kg:num(kg),from})};
+  for(let r=16;r<=23;r++)add(val(b,'Blaster','A'+r),val(b,'Blaster','B'+r),'sheet');
+  for(const [n,k] of POW26)add(n,k,'2.6');
+  for(const n of ((window.SN&&SN.extraLists&&SN.extraLists.pow)||[]))add(n,null,'pad');
+  for(const x of myPow())add(x.name,x.kg,'pc');
+  return o;
+}
+function wirePow(){
+  const S='Stage '+stage,el=box(S+'!G20'),nb=$('powNew');if(!el||!nb)return;
+  const check=()=>{
+    const v=txt(el.value),l=powList(cur),hit=l.find(x=>pnorm(x.name)===pnorm(v)),onSheet=range(cur,'Blaster','A',16,23).some(n=>pnorm(n)===pnorm(v));
+    if(!v||el.disabled){nb.hidden=true;return}
+    if(hit&&onSheet){nb.hidden=true;return}
+    const sig=v+'|'+!!hit;if(!nb.hidden&&nb.dataset.sig===sig)return;nb.dataset.sig=sig;
+    nb.hidden=false;
+    nb.innerHTML=hit?`<span class="mut" style="font-size:13px">${esc(hit.name)} isn't on this workbook's Blaster sheet list, so the stage's blaster log won't find its kg.</span>`:
+      `<span class="warn" style="font-size:13px">New power charge.</span> <input id="powKg" class="e n" inputmode="decimal" placeholder="kg NEQ each"> <button type="button" class="small" id="powAdd">Add to the list</button> <span class="mut" id="powMsg" style="font-size:13px"></span>`;
+    if(!hit)$('powAdd').onclick=async()=>{
+      const kg=num($('powKg').value);const l2=myPow().filter(x=>pnorm(x.name)!==pnorm(v));l2.push({name:v,kg});localStorage.setItem('sn:pow',JSON.stringify(l2));
+      let msg='Added on this computer.';
+      if(window.SN&&SN.onNewCharge){try{msg=await SN.onNewCharge(v,kg)||msg}catch(e){msg='Not added to the pad: '+(e.message||e)}}
+      const dl=$('dlPow');if(dl)dl.insertAdjacentHTML('beforeend',`<option value="${esc(v)}">`);
+      nb.dataset.sig='';check();if(!nb.hidden)nb.insertAdjacentHTML('beforeend',' <span class="okc" style="font-size:13px">'+esc(msg)+'</span>');
+      else{nb.hidden=false;nb.innerHTML='<span class="okc" style="font-size:13px">'+esc(msg)+'</span>'}
+    };
+  };
+  el.addEventListener('change',check);el.addEventListener('blur',check);check();
 }
 /* ---------- depths, shots, offsets: CCL depth = depth − offset; crossed out once the time is in ---------- */
 const fx=(v,d)=>v==null?'':(Math.round(Math.abs(v)*10**d+1e-9)/10**d*Math.sign(v)).toFixed(d);
@@ -851,6 +886,6 @@ function selectBook(b){cur=b;stage=null;renderForm()}
 function setReadOnly(ro){for(const el of $('form').querySelectorAll('[data-c],[data-now]'))if(!/^Data Entry!K\d+$/.test(el.dataset.c||''))el.disabled=ro}
 function putValues(sh,vals){let n=0;for(const [ref,v] of Object.entries(vals)){const el=document.querySelector(`#form [data-c="${CSS.escape(sh+'!'+ref)}"]`);
   if(!el||el===document.activeElement||el.value===v)continue;el.value=v;changed({target:el});n++}return n}
-window.SN={_:{val,raw,sheet,num,txt,fx1,esc,now,dePlugRow,stageInfo,datalist:null},fillGuns,updGuns,books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
+window.SN={powList:b=>powList(b||cur),onNewCharge:null,_:{val,raw,sheet,num,txt,fx1,esc,now,dePlugRow,stageInfo,datalist:null},fillGuns,updGuns,books,addFiles,get cur(){return cur},get stage(){return stage},openStage,edits,apply,blasterRows,selectBook,setReadOnly,putValues,save,carryIn,carryRefs,normT,extraLists:{},onEdit:null,
   get sh(){return cur?cur.L.sh:0}};
 })();
